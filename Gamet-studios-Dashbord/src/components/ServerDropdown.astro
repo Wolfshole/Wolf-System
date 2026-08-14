@@ -1,39 +1,39 @@
----
-const serversResponse = await fetch('http://localhost:3000/api/servers')
-  .then(r => r.json())
-  .catch(() => []);
-
-const servers: { id: string; name: string }[] = serversResponse || [];
----
-
-<div class="mt-4">
-  <label class="block text-sm font-medium text-gray-400 mb-2">
-    Discord Server auswählen
+<div class="server-picker">
+  <label for="server-select" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+    Discord-Server
   </label>
-  
-  <select 
-    id="server-select"
-    class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-  >
-    <option value="">-- Bitte Server wählen --</option>
-    {servers.map((server) => (
-      <option value={server.id}>
-        {server.name}
-      </option>
-    ))}
+  <select id="server-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white">
+    <option value="">Server auswählen</option>
   </select>
 </div>
 
 <script>
-  const select = document.getElementById('server-select') as HTMLSelectElement;
+  const select = document.getElementById("server-select");
+  const selectedGuildId = localStorage.getItem("selectedGuildId");
 
-  if (select) {
-    select.addEventListener('change', (e: Event) => {
-      const target = e.target as HTMLSelectElement;
-      if (target && target.value) {
-        console.log('Ausgewählter Server ID:', target.value);
-        // Hier später weitere Aktionen (z.B. andere Daten laden)
+  async function loadServers() {
+    try {
+      const response = await fetch("/api/servers");
+      const servers = await response.json();
+      for (const server of servers) {
+        const option = document.createElement("option");
+        option.value = server.id;
+        option.textContent = server.name;
+        option.selected = server.id === selectedGuildId;
+        select?.append(option);
       }
-    });
+    } catch {
+      console.warn("Discord-Server konnten nicht geladen werden.");
+    }
   }
+
+  select?.addEventListener("change", () => {
+    if (!select.value) return;
+    localStorage.setItem("selectedGuildId", select.value);
+    const url = new URL(window.location.href);
+    url.searchParams.set("guildId", select.value);
+    window.location.assign(url.toString());
+  });
+
+  loadServers();
 </script>

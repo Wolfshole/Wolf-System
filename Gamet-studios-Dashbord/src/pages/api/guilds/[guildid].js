@@ -1,10 +1,15 @@
 import prisma from '@/lib/prisma.js';
 
-export async function GET({ params, cookies }) {
+function isBotAuthorised(request) {
+  const expectedKey = import.meta.env.BOT_API_KEY;
+  return Boolean(expectedKey) && request.headers.get('x-bot-api-key') === expectedKey;
+}
+
+export async function GET({ params, request, cookies }) {
   const { guildId } = params;
   const userCookie = cookies.get('discord_user')?.value;
 
-  if (!userCookie) {
+  if (!userCookie && !isBotAuthorised(request)) {
     return new Response(JSON.stringify({ error: 'Nicht eingeloggt' }), { status: 401 });
   }
 
@@ -18,6 +23,12 @@ export async function GET({ params, cookies }) {
       prefix: settings?.prefix || '!',
       welcomeChannel: settings?.welcomeChannel || null,
       welcomeMessage: settings?.welcomeMessage || null,
+      leaveChannel: settings?.leaveChannel || null,
+      leaveMessage: settings?.leaveMessage || null,
+      moderation: settings?.moderation ?? true,
+      fun: settings?.fun ?? true,
+      welcome: settings?.welcome ?? false,
+      antispam: settings?.antispam ?? false,
     }), {
       status: 200,
       headers: { "Content-Type": "application/json" }
@@ -46,12 +57,16 @@ export async function POST({ params, request, cookies }) {
         prefix: body.prefix || '!',
         welcomeChannel: body.welcomeChannel,
         welcomeMessage: body.welcomeMessage,
+        leaveChannel: body.leaveChannel,
+        leaveMessage: body.leaveMessage,
       },
       create: {
         guildId,
         prefix: body.prefix || '!',
         welcomeChannel: body.welcomeChannel,
         welcomeMessage: body.welcomeMessage,
+        leaveChannel: body.leaveChannel,
+        leaveMessage: body.leaveMessage,
       }
     });
 

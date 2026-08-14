@@ -6,7 +6,7 @@ module.exports = {
   async execute(member) {
     const settings = await getGuildSettings(member.guild.id);
 
-    if (!settings || !settings.leaveChannel) return;
+    if (!settings?.welcome || !settings.leaveChannel) return;
 
     const channel = member.guild.channels.cache.get(settings.leaveChannel);
     if (!channel) return;

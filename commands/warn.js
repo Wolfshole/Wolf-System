@@ -4,7 +4,7 @@ const {
   PermissionFlagsBits,
 } = require("discord.js");
 
-const { isCommandEnabled } = require("../utils/api");
+const { isCommandEnabled, storeWarning } = require("../utils/api");
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -57,5 +57,11 @@ module.exports = {
     await interaction.reply({ embeds: [embed] });
 
     // Hier später zusätzlich in DB speichern (Warn-System)
+    await storeWarning({
+      guildId,
+      userId: target.id,
+      moderatorId: interaction.user.id,
+      reason,
+    });
   },
 };

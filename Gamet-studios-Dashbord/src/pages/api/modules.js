@@ -17,6 +17,7 @@ export async function GET({ cookies }) {
         fun: true,
         welcome: true,
         antispam: true,
+        teamDashboard: true,
       },
     });
 
@@ -33,12 +34,18 @@ export async function GET({ cookies }) {
 }
 
 export async function POST({ request }) {
+  const cookieHeader = request.headers.get("cookie") || "";
+  if (!cookieHeader.includes("discord_user=")) {
+    return new Response(JSON.stringify({ error: "Nicht eingeloggt" }), { status: 401 });
+  }
+
   const body = await request.json();
   const { guildId, module, enabled } = body;
+  const allowedModules = new Set(["moderation", "fun", "welcome", "antispam", "teamDashboard"]);
 
-  if (!guildId || !module) {
+  if (!guildId || !allowedModules.has(module) || typeof enabled !== "boolean") {
     return new Response(
-      JSON.stringify({ error: "guildId und module erforderlich" }),
+      JSON.stringify({ error: "Ungültige Modul-Einstellung" }),
       { status: 400 },
     );
   }

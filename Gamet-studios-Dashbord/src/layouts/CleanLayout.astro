@@ -25,13 +25,12 @@ const user = userCookie ? JSON.parse(userCookie) : null;
     <link rel="stylesheet" href="/styles/globals.css" />
     <link rel="stylesheet" href="/styles/components/user-dropdown.css" />
   </head>
-  <body class="bg-[#0f172a] text-slate-200 flex min-h-screen">
+  <body>
+    <div class="dashboard-shell">
     <!-- Sidebar -->
-    <aside
-      class="w-72 bg-[#1e2937] border-r border-slate-700 flex-shrink-0 flex flex-col"
-    >
+    <aside class="sidebar">
       <!-- Logo -->
-      <div class="p-6 border-b border-slate-700">
+      <div class="brand">
         <div class="flex items-center gap-3">
           <img
             src="/gs_pb_icon_black.png"
@@ -39,26 +38,27 @@ const user = userCookie ? JSON.parse(userCookie) : null;
             class="w-10 h-10 object-contain"
           />
           <div>
-            <div class="font-bold text-xl tracking-tight">Gamet Studios</div>
+            <div class="brand-name">Gamet Studios</div>
+            <div class="brand-subtitle">Control Center</div>
           </div>
         </div>
       </div>
 
       <!-- Server Auswahl -->
-      <div class="p-6">
+      <div class="px-3">
         <ServerDropdown />
       </div>
 
       <!-- Navigation -->
-      <nav class="px-3 space-y-1 flex-1">
+      <nav class="sidebar-nav">
         <a href="/" class="nav-item">🏠 Dashboard</a>
         <a href="/modules" class="nav-item">📦 Module</a>
-        <a href="/team-dashbord" class="nav-item">👥 Team Dashboard</a>
+        <a href="/team-dashbord" id="team-dashboard-link" class="nav-item">👥 Team Dashboard</a>
         <a href="/impressum" class="nav-item">Impressum</a>
       </nav>
 
       <!-- UserDropdown unten in der Sidebar -->
-      <div class="p-4 border-t border-slate-700 mt-auto">
+      <div class="sidebar-footer">
         {
           user ? (
             <UserDropdown
@@ -78,18 +78,22 @@ const user = userCookie ? JSON.parse(userCookie) : null;
     </aside>
 
     <!-- Hauptbereich -->
-    <div class="flex-1 flex flex-col">
-      <header
-        class="h-16 bg-[#1e2937] border-b border-slate-700 flex items-center px-8"
-      >
-        <h1 class="text-2xl font-semibold">{title}</h1>
+    <div class="page-area">
+      <header class="topbar">
+        <h1>{title}</h1>
       </header>
 
-      <main class="flex-1 p-8 overflow-auto">
+      <main class="page-content">
         <slot />
       </main>
     </div>
 
     <script src="/scripts/main.js" type="module"></script>
+    <script>
+      const teamLink = document.getElementById("team-dashboard-link");
+      const guildId = localStorage.getItem("selectedGuildId");
+      if (teamLink && guildId) teamLink.href = `/team-dashbord?guildId=${encodeURIComponent(guildId)}`;
+    </script>
+    </div>
   </body>
 </html>

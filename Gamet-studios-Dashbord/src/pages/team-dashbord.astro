@@ -1,22 +1,47 @@
 ---
 import CleanLayout from "../layouts/CleanLayout.astro";
+import prisma from "../lib/prisma.js";
+
+const guildId = Astro.url.searchParams.get("guildId");
+const settings = guildId ? await prisma.guildSettings.findUnique({ where: { guildId }, select: { teamDashboard: true } }) : null;
+const enabled = settings?.teamDashboard === true;
 ---
 
 <CleanLayout title="Team-Dashboard">
-  <div class="mb-10">
-    <h2 class="text-3xl font-bold">Team-Dashboard</h2>
-    <p class="text-slate-400">
-      Hier kannst du dein Team verwalten und Einladungen verschicken
-    </p>
-  </div>
-
-  <div class="bg-slate-800 rounded-lg p-6 text-center">
-    <h3 class="text-xl font-semibold mb-4">
-      Diese Funktion ist noch in Arbeit
-    </h3>
-    <p class="text-slate-400">
-      Wir arbeiten hart daran, das Team-Dashboard so schnell wie möglich
-      bereitzustellen. Bitte hab noch etwas Geduld!
-    </p>
-  </div>
+  {
+    !guildId ? (
+      <section class="team-hero">
+        <p class="page-kicker">Team-Bereich</p>
+        <h2 class="page-heading">Wähle zuerst einen Server aus.</h2>
+        <p class="page-intro">Über die Server-Auswahl links bestimmst du, welches Team du verwalten möchtest.</p>
+        <div class="team-actions"><a class="button button-primary" href="/modules">Zu den Modulen</a></div>
+      </section>
+    ) : !enabled ? (
+      <section class="team-hero">
+        <p class="page-kicker">Team-Bereich deaktiviert</p>
+        <h2 class="page-heading">Aktiviere zuerst das Team-Dashboard-Modul.</h2>
+        <p class="page-intro">Das Team-Dashboard ist für diesen Server noch nicht eingeschaltet. Aktiviere es unter „Module“, um Team, Bewerbungen, Abwesenheiten und den Kalender zu verwalten.</p>
+        <div class="team-actions"><a class="button button-primary" href={`/modules?guildId=${guildId}`}>Modul aktivieren</a></div>
+      </section>
+    ) : (
+      <>
+        <section class="team-hero">
+          <p class="page-kicker">Gamet Studios · Intern</p>
+          <h2 class="page-heading">Dein Team auf einen Blick.</h2>
+          <p class="page-intro">Verwalte Bewerbungen, Abwesenheiten, Termine und wichtige Ankündigungen zentral an einem Ort.</p>
+          <div class="team-actions"><a class="button button-primary" href="#posts">Beitrag erstellen</a><a class="button button-quiet" href="#calendar">Kalender öffnen</a></div>
+        </section>
+        <section class="stat-grid" aria-label="Team-Übersicht">
+          <article class="stat-card"><div class="stat-label">Teammitglieder</div><div class="stat-value">—</div><div class="stat-note">wird aus dem Dashboard geladen</div></article>
+          <article class="stat-card"><div class="stat-label">Offene Bewerbungen</div><div class="stat-value">—</div><div class="stat-note">Bewerbungsportal</div></article>
+          <article class="stat-card"><div class="stat-label">Abwesend heute</div><div class="stat-value">—</div><div class="stat-note">Abwesenheitsübersicht</div></article>
+          <article class="stat-card"><div class="stat-label">Nächster Termin</div><div class="stat-value">—</div><div class="stat-note">Team-Kalender</div></article>
+        </section>
+        <section class="team-grid">
+          <article class="panel" id="posts"><h3 class="panel-title">Neuigkeiten aus dem Team <a class="panel-link" href="#">Alle Beiträge</a></h3><div class="feed-item"><span class="feed-meta">Willkommen im neuen Team-Dashboard</span><span class="feed-title">Alles Wichtige an einem Ort</span><span class="feed-text">Team-Beiträge, Bewerbungen und interne Planung werden hier angezeigt.</span></div></article>
+          <article class="panel" id="calendar"><h3 class="panel-title">Kommende Termine <a class="panel-link" href="#">Kalender</a></h3><div class="agenda-item"><span class="agenda-date">—</span><span><span class="feed-title">Noch keine Termine</span><span class="feed-meta">Erstelle einen Team-Termin im Kalender.</span></span></div></article>
+        </section>
+      </>
+    )
+  }
 </CleanLayout>
