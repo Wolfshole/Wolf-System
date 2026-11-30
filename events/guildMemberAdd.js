@@ -1,14 +1,10 @@
 const { getGuildSettings } = require("../utils/api");
-<<<<<<< HEAD
 const { sendGuildLog } = require("../utils/logging");
-=======
->>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
 
 module.exports = {
   name: "guildMemberAdd",
 
   async execute(member) {
-<<<<<<< HEAD
     let settings;
     try {
       settings = await getGuildSettings(member.guild.id);
@@ -50,19 +46,5 @@ module.exports = {
     } catch (error) {
       console.error(`[Welcome] Nachricht konnte in ${channel.id} nicht gesendet werden:`, error.message);
     }
-=======
-    const settings = await getGuildSettings(member.guild.id);
-
-    if (!settings?.welcome || !settings.welcomeChannel) return;
-
-    const channel = member.guild.channels.cache.get(settings.welcomeChannel);
-    if (!channel) return;
-
-    const message = (settings.welcomeMessage || "👋 Willkommen {user}!")
-      .replace("{user}", member.user)
-      .replace("{server}", member.guild.name);
-
-    channel.send(message).catch(() => {});
->>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
   },
 };

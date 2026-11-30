@@ -1,14 +1,10 @@
 const { getGuildSettings } = require("../utils/api");
-<<<<<<< HEAD
 const { sendGuildLog } = require("../utils/logging");
-=======
->>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
 
 module.exports = {
   name: "guildMemberRemove",
 
   async execute(member) {
-<<<<<<< HEAD
     let settings;
     try {
       settings = await getGuildSettings(member.guild.id);
@@ -40,19 +36,10 @@ module.exports = {
       console.warn(`[Leave] Kanal ${settings.leaveChannel} ist nicht beschreibbar.`);
       return;
     }
-=======
-    const settings = await getGuildSettings(member.guild.id);
-
-    if (!settings?.welcome || !settings.leaveChannel) return;
-
-    const channel = member.guild.channels.cache.get(settings.leaveChannel);
-    if (!channel) return;
->>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
 
     const message = (
       settings.leaveMessage || "😢 {user} hat den Server verlassen."
     )
-<<<<<<< HEAD
       .replaceAll("{user}", member.user.tag)
       .replaceAll("{server}", member.guild.name);
 
@@ -61,11 +48,5 @@ module.exports = {
     } catch (error) {
       console.error(`[Leave] Nachricht konnte in ${channel.id} nicht gesendet werden:`, error.message);
     }
-=======
-      .replace("{user}", member.user.tag)
-      .replace("{server}", member.guild.name);
-
-    channel.send(message).catch(() => {});
->>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
   },
 };
