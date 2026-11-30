@@ -4,7 +4,7 @@ Wolf ist ein Discord-Moderationsbot mit einem Astro-Dashboard. Für lokale Entwi
 
 ## Voraussetzungen
 
-- Node.js 22.13 oder neuer
+- Node.js 22.23.4 oder neuer
 - Eine Discord-Anwendung mit Bot
 - `npm install` im Projektordner
 
