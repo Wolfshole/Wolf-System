@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Wolf Moderationsbot
 
 Wolf ist ein Discord-Moderationsbot mit einem Astro-Dashboard. Für lokale Entwicklung werden der Bot und das Dashboard in getrennten Terminals gestartet.
@@ -102,3 +103,6 @@ Die Datenschutzerklärung nennt die derzeitige Datenverarbeitung: Discord-OAuth,
 ## Dashboard-Module
 
 Die Serverauswahl und Discord-OAuth-Anmeldung sind eingerichtet. Willkommen- und Abschiedsnachrichten sowie ein Logging-Kanal lassen sich pro Server konfigurieren. Das Logging protokolliert bearbeitete und gelöschte Nachrichten sowie Mitgliederbeitritte und -austritte. Im Ticketmodul lassen sich mehrere Panels mit jeweils eigener Kategorie, Support-Rolle und Panel-Kanal erstellen und bearbeiten; das Modul kann serverweise aktiviert oder deaktiviert werden. Veröffentlichte Panels erstellen private Ticket-Kanäle. Geschlossene Tickets werden umbenannt, schreibgeschützt und ohne Transcript im Server archiviert. Die öffentliche Statusseite unter `/status` zeigt den Messstatus, 30-Tage-Verfügbarkeit und erkannte Ausfälle für Website, Dashboard und Bot. Die vorhandenen Moderationsbefehle werden angezeigt. Weitere Menüpunkte wie Support, Vorschläge und Giveaways folgen schrittweise.
+=======
+# Gamestudios
+>>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99

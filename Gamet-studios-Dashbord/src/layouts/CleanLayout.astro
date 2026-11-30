@@ -1,0 +1,99 @@
+---
+const {
+  title = "Gamet Studios Dashboard",
+  description = "Ein Dashbord für Gamet Studios",
+} = Astro.props;
+
+import ServerDropdown from "../components/ServerDropdown.astro";
+import UserDropdown from "../components/UserDropdown.astro";
+import "../styles/globals.css";
+
+// User aus Cookie laden
+const userCookie = Astro.cookies.get("discord_user")?.value;
+const user = userCookie ? JSON.parse(userCookie) : null;
+---
+
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+
+    <link rel="icon" type="image/png" href="/gs_pb_icon_black.png" />
+    <link rel="stylesheet" href="/styles/globals.css" />
+    <link rel="stylesheet" href="/styles/components/user-dropdown.css" />
+  </head>
+  <body>
+    <div class="dashboard-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <!-- Logo -->
+      <div class="brand">
+        <div class="flex items-center gap-3">
+          <img
+            src="/gs_pb_icon_black.png"
+            alt="Logo"
+            class="w-10 h-10 object-contain"
+          />
+          <div>
+            <div class="brand-name">Gamet Studios</div>
+            <div class="brand-subtitle">Control Center</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Server Auswahl -->
+      <div class="px-3">
+        <ServerDropdown />
+      </div>
+
+      <!-- Navigation -->
+      <nav class="sidebar-nav">
+        <a href="/" class="nav-item">🏠 Dashboard</a>
+        <a href="/modules" class="nav-item">📦 Module</a>
+        <a href="/team-dashbord" id="team-dashboard-link" class="nav-item">👥 Team Dashboard</a>
+        <a href="/impressum" class="nav-item">Impressum</a>
+      </nav>
+
+      <!-- UserDropdown unten in der Sidebar -->
+      <div class="sidebar-footer">
+        {
+          user ? (
+            <UserDropdown
+              username={user.username}
+              avatar={`https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128`}
+            />
+          ) : (
+            <a
+              href="/login"
+              class="block text-center py-3 text-sm text-slate-400 hover:text-white"
+            >
+              Mit Discord anmelden
+            </a>
+          )
+        }
+      </div>
+    </aside>
+
+    <!-- Hauptbereich -->
+    <div class="page-area">
+      <header class="topbar">
+        <h1>{title}</h1>
+      </header>
+
+      <main class="page-content">
+        <slot />
+      </main>
+    </div>
+
+    <script src="/scripts/main.js" type="module"></script>
+    <script>
+      const teamLink = document.getElementById("team-dashboard-link");
+      const guildId = localStorage.getItem("selectedGuildId");
+      if (teamLink && guildId) teamLink.href = `/team-dashbord?guildId=${encodeURIComponent(guildId)}`;
+    </script>
+    </div>
+  </body>
+</html>

@@ -20,7 +20,10 @@ module.exports = {
       option
         .setName("grund")
         .setDescription("Grund für die Verwarnung")
+<<<<<<< HEAD
         .setMaxLength(500)
+=======
+>>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
         .setRequired(true),
     )
     .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers),
@@ -55,12 +58,21 @@ module.exports = {
       .setColor("#FFAA00")
       .setTimestamp();
 
+<<<<<<< HEAD
+=======
+    await interaction.reply({ embeds: [embed] });
+
+    // Hier später zusätzlich in DB speichern (Warn-System)
+>>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
     await storeWarning({
       guildId,
       userId: target.id,
       moderatorId: interaction.user.id,
       reason,
     });
+<<<<<<< HEAD
     await interaction.reply({ embeds: [embed] });
+=======
+>>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
   },
 };

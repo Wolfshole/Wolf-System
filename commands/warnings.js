@@ -23,7 +23,11 @@ module.exports = {
     }
 
     const embed = new EmbedBuilder()
+<<<<<<< HEAD
       .setTitle(`Letzte Verwarnungen: ${user.tag}`)
+=======
+      .setTitle(`Verwarnungen: ${user.tag}`)
+>>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
       .setColor("Orange")
       .setDescription(warnings.map((warning, index) => {
         const date = `<t:${Math.floor(new Date(warning.createdAt).getTime() / 1000)}:d>`;

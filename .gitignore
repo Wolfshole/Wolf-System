@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 node_modules/
 .astro/
 .netlify/
@@ -8,3 +9,18 @@ node_modules/
 .DS_Store
 dist/
 .cache/
+=======
+# Deependencies
+node_modules/
+package-lock.json
+
+# env files
+.env
+.env.*
+Gamed--Studios.env
+# Local Netlify folder
+.netlify
+
+# Local VS Code
+.vscode/
+>>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99

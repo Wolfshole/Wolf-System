@@ -1,0 +1,47 @@
+---
+import CleanLayout from "../layouts/CleanLayout.astro";
+---
+
+<CleanLayout title="Module">
+  <p class="page-kicker">Server-Verwaltung</p>
+  <h2 class="page-heading">Module aktivieren</h2>
+  <p class="page-intro">Wähle links zuerst einen Discord-Server aus. Die Einstellungen gelten nur für diesen Server.</p>
+  <p id="module-notice" class="module-notice" hidden></p>
+  <section id="modules-list" class="module-grid mt-8"></section>
+</CleanLayout>
+
+<script>
+  const modules = [
+    ["moderation", "Moderation", "Warnungen, Banns, Kicks und Nachrichtenbereinigung."],
+    ["welcome", "Willkommen", "Begrüßungs- und Verabschiedungsnachrichten."],
+    ["antispam", "Anti-Spam", "Schutz vor Nachrichten-Spam und Flooding."],
+    ["fun", "Community", "Community- und Unterhaltungsfunktionen."],
+    ["teamDashboard", "Team-Dashboard", "Bewerbungen, Team, Abwesenheiten, Kalender und interne Beiträge."],
+  ];
+  const guildId = new URLSearchParams(window.location.search).get("guildId") || localStorage.getItem("selectedGuildId");
+  const list = document.getElementById("modules-list");
+  const notice = document.getElementById("module-notice");
+
+  function showNotice(message) { notice.textContent = message; notice.hidden = false; }
+  async function init() {
+    if (!guildId) return showNotice("Bitte wähle zuerst links einen Discord-Server aus.");
+    localStorage.setItem("selectedGuildId", guildId);
+    const response = await fetch("/api/modules");
+    const settings = (await response.json()).find((entry) => entry.guildId === guildId) || {};
+    list.innerHTML = "";
+    for (const [key, title, description] of modules) {
+      const card = document.createElement("article");
+      card.className = "module-card";
+      card.innerHTML = `<h3>${title}</h3><p>${description}</p><label class="module-toggle">Aktiviert <input type="checkbox" ${settings[key] ? "checked" : ""}></label>`;
+      const input = card.querySelector("input");
+      input.addEventListener("change", async () => {
+        input.disabled = true;
+        const result = await fetch("/api/modules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ guildId, module: key, enabled: input.checked }) });
+        if (!result.ok) { input.checked = !input.checked; showNotice("Die Einstellung konnte nicht gespeichert werden."); }
+        input.disabled = false;
+      });
+      list.append(card);
+    }
+  }
+  init().catch(() => showNotice("Module konnten nicht geladen werden."));
+</script>

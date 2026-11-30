@@ -1,10 +1,14 @@
+<<<<<<< HEAD
 const { handleTicketButton } = require("../utils/tickets");
 
+=======
+>>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
 module.exports = {
   name: "interactionCreate",
   once: false,
 
   async execute(interaction) {
+<<<<<<< HEAD
     if (
       interaction.isButton() &&
       (interaction.customId === "wolf-ticket:create" ||
@@ -28,6 +32,9 @@ module.exports = {
       return;
     }
 
+=======
+    // Nur Slash Commands verarbeiten
+>>>>>>> 457eaa559ec17fa5f880b3cad844e98a93582e99
     if (!interaction.isChatInputCommand()) return;
 
     const command = interaction.client.commands.get(interaction.commandName);
