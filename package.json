@@ -1,12 +1,20 @@
 {
   "name": "gamingstudios-bot",
   "version": "1.0.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node index.js",
+    "test": "node --test tests/dashboard.test.mjs",
     "dev": "nodemon index.js",
-    "deploy": "node deploy-commands.js"
+    "deploy": "node deploy-commands.js",
+    "site:dev": "astro dev",
+    "site:build": "astro build",
+    "site:preview": "astro preview",
+    "db:migrate:mysql": "node scripts/migrate-sqlite-to-mysql.mjs",
+    "status:monitor": "node utils/status-monitor.mjs"
   },
   "keywords": [],
   "author": "",
