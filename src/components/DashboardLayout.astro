@@ -1,0 +1,316 @@
+---
+import { translator } from "../lib/i18n.mjs";
+
+const {
+  user,
+  guild,
+  botGuildIds = [],
+  activeSection = "uebersicht",
+  title = "Dashboard",
+  preferences = {},
+  notificationCount = 0,
+} = Astro.props;
+const t = translator(preferences.language);
+
+const modules = [
+  { id: "willkommen", key: "welcome", icon: "✦" },
+  { id: "support", key: "support", icon: "☏" },
+  { id: "ticket", key: "ticket", icon: "▣" },
+  { id: "moderation", key: "moderation", icon: "⚒" },
+  { id: "private-kanaele", key: "privateChannels", icon: "◖" },
+  { id: "server-statistiken", key: "statistics", icon: "▥" },
+  { id: "belohnungen", key: "rewards", icon: "♙" },
+  { id: "teamverwaltung", key: "team", icon: "♧" },
+  { id: "club-management", key: "clubs", icon: "▣" },
+  { id: "neuigkeiten", key: "news", icon: "▤" },
+  { id: "social-media", key: "social", icon: "#" },
+  { id: "guild-protection", key: "protection", icon: "⛨" },
+  { id: "vorschlaege", key: "suggestions", icon: "☼" },
+  { id: "giveaways", key: "giveaways", icon: "♔" },
+  { id: "buero-warteraum", key: "waitingRoom", icon: "▯" },
+  { id: "logging", key: "logging", icon: "▤" },
+  { id: "api", key: "api", icon: "⌘" },
+];
+
+const basePath = guild ? `/dashboard/${guild.id}` : "/dashboard";
+const botIsInGuild = guild ? botGuildIds.includes(guild.id) : false;
+const theme = ["dark", "system", "custom"].includes(preferences.theme)
+  ? preferences.theme
+  : "dark";
+const backgroundColor = /^#[0-9a-fA-F]{6}$/.test(preferences.background_color)
+  ? preferences.background_color
+  : "#101116";
+const surfaceColor = /^#[0-9a-fA-F]{6}$/.test(preferences.surface_color)
+  ? preferences.surface_color
+  : "#191a22";
+const accentColor = /^#[0-9a-fA-F]{6}$/.test(preferences.accent_color)
+  ? preferences.accent_color
+  : "#a68aff";
+const avatarUrl = user.avatar
+  ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=64`
+  : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(user.id) >> 22n) % 6}.png`;
+---
+
+<!doctype html>
+<html
+  lang={preferences.language === "en" ? "en" : "de"}
+  data-theme={theme}
+  style={`--wolf-background:${backgroundColor};--wolf-surface:${surfaceColor};--wolf-accent:${accentColor}`}
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101116" />
+    <link rel="icon" type="image/png" href="/wolf-icon.png" />
+    <title>{title} — Wolf Dashboard</title>
+  </head>
+  <body>
+    <div class="dashboard">
+      <aside class="sidebar">
+        <a class="brand" href="/">
+          <img class="brand-icon" src="/wolf-icon.png" alt="" />
+          <span>Wolf<span class="brand-dot">.</span></span>
+        </a>
+        <a class:list={["nav-link", { active: !guild }]} href="/dashboard">
+          <span class="nav-icon">⠿</span> {t("dashboard")}
+        </a>
+
+        {guild ? (
+          <>
+            <div class="server-label">
+              <span class="server-avatar">{guild.icon ? <img src={`https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=64`} alt="" /> : guild.name.slice(0, 1)}</span>
+              <span class="server-name">{guild.name}</span>
+              <a class="server-switch" href="/dashboard" aria-label="Server wechseln">⌄</a>
+            </div>
+            <a class:list={["nav-link", "server-overview", { active: activeSection === "uebersicht" }]} href={`${basePath}/uebersicht`}>
+              <span class="nav-icon">⌂</span> {t("overview")}
+            </a>
+            <div class="nav-caption">{t("modules")}</div>
+            <nav class="module-nav" aria-label="Servermodule">
+              {modules.map((module) => (
+                <a
+                  class:list={["nav-link", { active: activeSection === module.id }]}
+                  href={`${basePath}/${module.id}`}
+                  aria-current={activeSection === module.id ? "page" : undefined}
+                >
+                  <span class="nav-icon">{module.icon}</span>
+                  <span>{t(module.key)}</span>
+                  {module.id === "willkommen" && botIsInGuild ? <span class="module-ready" aria-label="Verfügbar"></span> : null}
+                </a>
+              ))}
+            </nav>
+          </>
+        ) : null}
+
+        <div class="sidebar-bottom">
+          <div class="account-actions">
+            <a class="notification-link" href="/dashboard/benachrichtigungen" aria-label={t("notifications")} title={t("notifications")}>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" /></svg>
+              {notificationCount > 0 ? <span class="notification-badge">{notificationCount > 9 ? "9+" : notificationCount}</span> : null}
+            </a>
+            <details class="profile-menu">
+              <summary class="account">
+                <img src={avatarUrl} alt="" />
+                <span>{user.username}</span>
+                <span class="profile-chevron">⌃</span>
+              </summary>
+              <div class="profile-popover">
+                <div class="popover-user"><img src={avatarUrl} alt="" /><span>{user.username}<small>{t("discordAccount")}</small></span></div>
+                <a href="/dashboard/einstellungen">⚙ <span>{t("settings")}</span></a>
+                <a href="/dashboard/verbindungen">⌁ <span>{t("connections")}</span></a>
+                <form action="/api/auth/logout" method="POST">
+                  <button type="submit">↗ <span>{t("logout")}</span></button>
+                </form>
+              </div>
+            </details>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="mobile-header">
+          <a class="brand" href="/"><img class="brand-icon" src="/wolf-icon.png" alt="" /><span>Wolf<span class="brand-dot">.</span></span></a>
+          <div class="mobile-actions">
+            <a class="notification-link" href="/dashboard/benachrichtigungen" aria-label={t("notifications")} title={t("notifications")}>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" /></svg>
+              {notificationCount > 0 ? <span class="notification-badge">{notificationCount > 9 ? "9+" : notificationCount}</span> : null}
+            </a>
+            <details class="profile-menu mobile-profile-menu">
+              <summary class="account">
+                <img src={avatarUrl} alt="" />
+                <span>{user.username}</span>
+              </summary>
+              <div class="profile-popover">
+                <div class="popover-user"><img src={avatarUrl} alt="" /><span>{user.username}<small>{t("discordAccount")}</small></span></div>
+                <a href="/dashboard/einstellungen">⚙ <span>{t("settings")}</span></a>
+                <a href="/dashboard/verbindungen">⌁ <span>{t("connections")}</span></a>
+                <form action="/api/auth/logout" method="POST">
+                  <button type="submit">↗ <span>{t("logout")}</span></button>
+                </form>
+              </div>
+            </details>
+            {guild ? (
+              <a href="/dashboard" class="mobile-switch">{t("switchServer")} <span>⌄</span></a>
+            ) : null}
+          </div>
+          {guild ? (
+            <details class="mobile-menu">
+              <summary>{t("modules")}</summary>
+              <nav aria-label="Mobile Servermodule">
+                <a href={`${basePath}/uebersicht`}>⌂ {t("overview")}</a>
+                {modules.map((module) => <a href={`${basePath}/${module.id}`}>{module.icon} {t(module.key)}</a>)}
+              </nav>
+            </details>
+          ) : null}
+        </header>
+        <slot />
+        <footer class="legal-footer" aria-label="Rechtliche Informationen">
+          <a href="/impressum">Impressum</a>
+          <a href="/datenschutz">Datenschutz</a>
+          <a href="/nutzungsbedingungen">Nutzungsbedingungen</a>
+        </footer>
+      </main>
+    </div>
+  </body>
+</html>
+
+<style>
+  :global(*) { box-sizing: border-box; }
+  :global(html) { min-width: 320px; background: #101116; color-scheme: dark; }
+  :global(body) {
+    margin: 0;
+    color: #eeedf3;
+    background: #101116;
+    font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  :global(a) { color: inherit; text-decoration: none; }
+  .dashboard { min-height: 100vh; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+  .sidebar {
+    position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column;
+    padding: 18px 12px 12px; border-right: 1px solid #25262d; background: #101116;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 10px; font-size: 15px; font-weight: 780; letter-spacing: -.025em; }
+  .brand-icon { display: block; width: 30px; height: 30px; flex: 0 0 30px; border: 1px solid #725cbd; border-radius: 9px; background: #29223e; object-fit: cover; }
+  .brand-dot { color: #a68aff; }
+  .nav-link {
+    min-height: 37px; display: flex; align-items: center; gap: 11px; margin: 2px 0;
+    padding: 0 10px; border-radius: 7px; color: #9695a1; font-size: 12px; font-weight: 580;
+    transition: color 140ms ease, background 140ms ease;
+  }
+  .nav-link:hover { color: #f0eef6; background: #1a1b22; }
+  .nav-link.active { color: #b6a1ff; background: #24212e; }
+  .nav-icon { width: 16px; flex: 0 0 16px; color: #797986; text-align: center; font-size: 14px; }
+  .active .nav-icon { color: #ae98ff; }
+  .server-label { display: flex; align-items: center; gap: 9px; min-height: 49px; margin-top: 11px; padding: 0 9px; color: #ebe9ef; font-size: 12px; font-weight: 700; }
+  .server-avatar { width: 25px; height: 25px; flex: 0 0 25px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: #292a35; color: #d5c9ff; }
+  .server-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .server-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .server-switch { margin-left: auto; color: #72717d; font-size: 16px; }
+  .server-overview { margin-bottom: 5px; }
+  .nav-caption { padding: 13px 10px 6px; color: #5f5e69; font-size: 9px; font-weight: 750; letter-spacing: .15em; }
+  .module-nav { min-height: 0; overflow-y: auto; scrollbar-color: #33313c transparent; scrollbar-width: thin; }
+  .module-nav .nav-link { min-height: 34px; font-size: 11px; }
+  .module-ready { width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: #68d6a0; box-shadow: 0 0 8px #398b65; }
+  .sidebar-bottom { margin-top: auto; padding: 12px 3px 0; border-top: 1px solid #272830; }
+  .account { display: flex; align-items: center; gap: 9px; padding: 5px 7px 10px; color: #d6d4dc; font-size: 11px; font-weight: 650; }
+  .account img { width: 26px; height: 26px; border-radius: 50%; }
+  .account-actions { display: flex; align-items: center; gap: 8px; }
+  .notification-link { position: relative; width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; border: 1px solid #30313b; border-radius: 9px; color: #aaa7b5; background: #17181f; }
+  .notification-link:hover { color: #e6deff; border-color: #63518c; }
+  .notification-link svg { width: 17px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .notification-badge { position: absolute; top: -4px; right: -4px; min-width: 15px; height: 15px; display: grid; place-items: center; padding: 0 3px; border: 2px solid #101116; border-radius: 10px; color: #fff; background: #a44f68; font-size: 8px; font-weight: 750; }
+  .profile-menu { position: relative; flex: 1; min-width: 0; }
+  .profile-menu summary { min-width: 0; margin: 0; padding: 4px; border-radius: 7px; cursor: pointer; list-style: none; }
+  .profile-menu summary::-webkit-details-marker { display: none; }
+  .profile-menu summary:hover, .profile-menu[open] summary { background: #1c1d25; }
+  .profile-menu summary > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .profile-chevron { margin-left: auto; color: #777682; }
+  .profile-popover { position: absolute; z-index: 20; bottom: calc(100% + 8px); left: 0; width: 224px; padding: 7px; border: 1px solid #34313e; border-radius: 10px; background: #191a22; box-shadow: 0 12px 35px #0009; }
+  .popover-user { display: flex; align-items: center; gap: 9px; padding: 8px; margin-bottom: 5px; border-bottom: 1px solid #30313a; color: #e6e3ec; font-size: 11px; font-weight: 650; }
+  .popover-user img { width: 29px; height: 29px; border-radius: 50%; }
+  .popover-user small { display: block; color: #85838f; font-size: 9px; font-weight: 450; }
+  .profile-popover > a, .profile-popover button { display: flex; width: 100%; align-items: center; gap: 9px; padding: 9px 8px; border: 0; border-radius: 6px; color: #bbb8c5; background: transparent; cursor: pointer; font: inherit; font-size: 10px; text-align: left; }
+  .profile-popover > a:hover, .profile-popover button:hover { color: #f1edfc; background: #282532; }
+  .profile-popover form { margin: 0; border-top: 1px solid #30313a; margin-top: 4px; padding-top: 4px; }
+  .profile-popover form button { color: #e2a4ad; }
+  .main { min-width: 0; min-height: 100vh; padding: 39px clamp(24px, 5vw, 72px) 60px; }
+  .legal-footer { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 48px; padding-top: 14px; border-top: 1px solid #25262d; color: #777682; font-size: 10px; }
+  .legal-footer a:hover { color: #c8b7ff; }
+  .mobile-header { display: none; }
+  @media (max-width: 760px) {
+    .dashboard { display: block; }
+    .sidebar { position: static; width: 100%; height: auto; padding: 8px 14px; border-right: 0; border-bottom: 1px solid #25262d; }
+    .sidebar > .brand, .sidebar > .nav-link, .sidebar > .server-label, .sidebar > .server-overview, .sidebar > .nav-caption, .sidebar > .module-nav { display: none; }
+    .sidebar-bottom { display: none; }
+    .main { min-height: calc(100vh - 57px); padding: 0 20px 40px; }
+    .legal-footer { margin-top: 32px; }
+    .mobile-header { position: relative; z-index: 10; height: 57px; display: flex; align-items: center; justify-content: space-between; }
+    .mobile-header .brand { padding: 0; }
+    .mobile-switch { color: #b3a0f4; font-size: 11px; }
+    .mobile-actions { display: flex; align-items: center; gap: 8px; }
+    .mobile-actions .notification-link { width: 31px; height: 31px; flex-basis: 31px; }
+    .mobile-profile-menu { flex: 0 1 auto; }
+    .mobile-profile-menu .account { padding: 2px; }
+    .mobile-profile-menu .account > span { display: none; }
+    .mobile-profile-menu .profile-popover { top: calc(100% + 8px); right: 0; bottom: auto; left: auto; }
+    .mobile-menu { position: relative; }
+    .mobile-menu summary { padding: 7px 9px; border: 1px solid #34313e; border-radius: 6px; color: #c4b2f6; cursor: pointer; font-size: 10px; list-style: none; }
+    .mobile-menu nav { position: absolute; z-index: 5; top: 38px; right: 0; width: min(260px, 85vw); max-height: 65vh; overflow: auto; padding: 7px; border: 1px solid #34313e; border-radius: 8px; background: #191a22; box-shadow: 0 12px 30px #0008; }
+    .mobile-menu nav a { display: block; padding: 8px; border-radius: 5px; color: #bbb9c5; font-size: 11px; }
+    .mobile-menu nav a:hover { background: #272431; color: #eee8ff; }
+  }
+  :global(html[data-theme="custom"]) body,
+  :global(html[data-theme="custom"]) .sidebar { background: var(--wolf-background); }
+  :global(html[data-theme="custom"]) .main { background: var(--wolf-background); }
+  :global(html[data-theme="custom"]) .brand-dot,
+  :global(html[data-theme="custom"]) .nav-link.active,
+  :global(html[data-theme="custom"]) .nav-link.active .nav-icon,
+  :global(html[data-theme="custom"]) .mobile-switch,
+  :global(html[data-theme="custom"]) .profile-popover > a:hover { color: var(--wolf-accent); }
+  :global(html[data-theme="custom"]) .nav-link.active { background: color-mix(in srgb, var(--wolf-accent) 15%, var(--wolf-background)); }
+  :global(html[data-theme="custom"]) .guild-card,
+  :global(html[data-theme="custom"]) .settings-card,
+  :global(html[data-theme="custom"]) .side-card,
+  :global(html[data-theme="custom"]) .module-card,
+  :global(html[data-theme="custom"]) .overview-card,
+  :global(html[data-theme="custom"]) .setup-card { background: var(--wolf-surface); }
+  :global(html[data-theme="custom"]) .primary-button { border-color: var(--wolf-accent); background: var(--wolf-accent); }
+  :global(html[data-theme="system"]) { color-scheme: light dark; }
+  @media (prefers-color-scheme: light) {
+    :global(html[data-theme="system"]) body { color: #22232b; background: #f4f4f7; }
+    :global(html[data-theme="system"]) .sidebar { border-color: #dedee5; background: #fff; }
+    :global(html[data-theme="system"]) .main { background: #f4f4f7; }
+    :global(html[data-theme="system"]) .brand,
+    :global(html[data-theme="system"]) .server-label { color: #24242c; }
+    :global(html[data-theme="system"]) .nav-link { color: #656573; }
+    :global(html[data-theme="system"]) .nav-link:hover { color: #292832; background: #f0eff4; }
+    :global(html[data-theme="system"]) .nav-link.active { color: #7455c2; background: #eee9fa; }
+    :global(html[data-theme="system"]) .nav-link.active .nav-icon { color: #7455c2; }
+    :global(html[data-theme="system"]) .guild-card,
+    :global(html[data-theme="system"]) .settings-card,
+    :global(html[data-theme="system"]) .side-card,
+    :global(html[data-theme="system"]) .module-card,
+    :global(html[data-theme="system"]) .overview-card,
+    :global(html[data-theme="system"]) .setup-card { border-color: #dedee5; background: #fff; }
+    :global(html[data-theme="system"]) .guild-card h2,
+    :global(html[data-theme="system"]) .overview-card strong,
+    :global(html[data-theme="system"]) .settings-card h2,
+    :global(html[data-theme="system"]) .module-card h2,
+    :global(html[data-theme="system"]) .page-heading h1 { color: #25242d; }
+    :global(html[data-theme="system"]) .profile-popover { border-color: #dedee5; background: #fff; box-shadow: 0 12px 30px #2222; }
+    :global(html[data-theme="system"]) .profile-popover > a,
+    :global(html[data-theme="system"]) .profile-popover button { color: #55535e; }
+    :global(html[data-theme="system"]) .profile-popover > a:hover,
+    :global(html[data-theme="system"]) .profile-popover button:hover { color: #262430; background: #f1eff6; }
+    :global(html[data-theme="system"]) .account { color: #45434f; }
+    :global(html[data-theme="system"]) .page-heading p,
+    :global(html[data-theme="system"]) .guild-card p,
+    :global(html[data-theme="system"]) .intro,
+    :global(html[data-theme="system"]) .settings-card label,
+    :global(html[data-theme="system"]) .service-info h2 { color: #65636f; }
+    :global(html[data-theme="system"]) .notification-link { border-color: #dedee5; color: #5d5a67; background: #fff; }
+    :global(html[data-theme="system"]) .mobile-menu nav { border-color: #dedee5; background: #fff; }
+    :global(html[data-theme="system"]) .mobile-menu nav a { color: #55535e; }
+  }
+</style>

@@ -1,0 +1,83 @@
+---
+import DashboardLayout from "../../components/DashboardLayout.astro";
+import { translator } from "../../lib/i18n.mjs";
+import { readDashboardSession } from "../../lib/server/auth.mjs";
+import {
+  getUnreadNotificationCount,
+  getUserPreferences,
+} from "../../lib/server/db.mjs";
+
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const preferences = await getUserPreferences(session.user.id);
+const t = translator(preferences.language);
+const notificationCount = await getUnreadNotificationCount(session.user.id);
+const saved = Astro.url.searchParams.get("saved") === "1";
+---
+
+<DashboardLayout
+  user={session.user}
+  preferences={preferences}
+  notificationCount={notificationCount}
+  title={t("settings")}
+>
+  <div class="page">
+    <div class="eyebrow">{t("profile")} · WOLF</div>
+    <h1>{t("accountSettings")}</h1>
+    <p class="intro">{preferences.language === "en" ? "Choose how your personal dashboard looks and feels." : "Passe Sprache und Darstellung des Dashboards an deine persönlichen Vorlieben an."}</p>
+
+    {saved ? <div class="notice">✓ {t("settingsSavedNotice")}</div> : null}
+
+    <form class="settings-card" action="/api/dashboard/profile" method="POST">
+      <label for="language">{t("language")}</label>
+      <select id="language" name="language" value={preferences.language}>
+        <option value="de" selected={preferences.language === "de"}>{t("german")}</option>
+        <option value="en" selected={preferences.language === "en"}>{t("english")}</option>
+      </select>
+
+      <label for="theme">{t("appearance")}</label>
+      <select id="theme" name="theme" value={preferences.theme}>
+        <option value="dark" selected={preferences.theme === "dark"}>{t("dark")}</option>
+        <option value="system" selected={preferences.theme === "system"}>{t("system")}</option>
+        <option value="custom" selected={preferences.theme === "custom"}>{t("custom")}</option>
+      </select>
+
+      <fieldset>
+        <legend>{t("custom")}</legend>
+        <p>{preferences.language === "en" ? "Choose background, card, and accent colors for your custom dashboard." : "Wähle Hintergrund-, Karten- und Akzentfarbe für dein persönliches Dashboard-Design."}</p>
+        <div class="colors">
+          <label for="background_color">{t("backgroundColor")}<input id="background_color" name="background_color" type="color" value={preferences.background_color} /></label>
+          <label for="surface_color">{t("surfaceColor")}<input id="surface_color" name="surface_color" type="color" value={preferences.surface_color} /></label>
+          <label for="accent_color">{t("accentColor")}<input id="accent_color" name="accent_color" type="color" value={preferences.accent_color} /></label>
+        </div>
+      </fieldset>
+
+      <div class="form-footer">
+        <span>{preferences.language === "en" ? "These preferences only affect your account." : "Diese Einstellungen gelten nur für dein Konto."}</span>
+        <button type="submit">{t("save")} <span>→</span></button>
+      </div>
+    </form>
+  </div>
+</DashboardLayout>
+
+<style>
+  .page { max-width: 760px; margin: 15px auto 0; }
+  .eyebrow { color: #a892ef; font-size: 9px; font-weight: 750; letter-spacing: .16em; }
+  h1 { margin: 10px 0 6px; font-size: clamp(29px, 5vw, 40px); letter-spacing: -.05em; }
+  .intro { margin: 0 0 24px; color: #92919e; font-size: 12px; }
+  .notice { margin-bottom: 15px; padding: 11px 13px; border: 1px solid #31563e; border-radius: 7px; color: #b8e4c4; background: #1b2a20; font-size: 10px; }
+  .settings-card { padding: 22px; border: 1px solid #292a33; border-radius: 11px; background: linear-gradient(145deg, #191a22, #15161c); }
+  .settings-card > label { display: block; margin: 0 0 7px; color: #c4c1cc; font-size: 11px; font-weight: 650; }
+  select { width: 100%; min-height: 39px; margin-bottom: 18px; padding: 0 11px; border: 1px solid #30313b; border-radius: 7px; color: #e5e3eb; background: #111218; font: inherit; font-size: 11px; }
+  fieldset { margin: 4px 0 0; padding: 15px; border: 1px solid #30313b; border-radius: 8px; }
+  legend { padding: 0 5px; color: #c4c1cc; font-size: 11px; font-weight: 650; }
+  fieldset p { margin: 0 0 13px; color: #85838f; font-size: 10px; }
+  .colors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .colors label { display: grid; gap: 8px; color: #aaa7b4; font-size: 10px; }
+  .colors input { width: 100%; height: 38px; padding: 4px; border: 1px solid #34343e; border-radius: 6px; background: #111218; cursor: pointer; }
+  .form-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; padding-top: 15px; border-top: 1px solid #2b2c35; }
+  .form-footer > span { color: #777682; font-size: 9px; }
+  button { min-height: 37px; padding: 0 14px; border: 1px solid #8769d0; border-radius: 7px; color: white; background: #7559bb; cursor: pointer; font: inherit; font-size: 10px; font-weight: 700; }
+  button:hover { background: #866bc9; }
+  @media (max-width: 520px) { .settings-card { padding: 16px; } .colors { grid-template-columns: 1fr; } .colors label { grid-template-columns: 1fr 80px; align-items: center; } .form-footer { align-items: stretch; flex-direction: column; } }
+</style>

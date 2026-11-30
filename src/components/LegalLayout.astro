@@ -1,0 +1,84 @@
+---
+const { title, updated = "30.11.2026" } = Astro.props;
+---
+
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101116" />
+    <link rel="icon" type="image/png" href="/wolf-icon.png" />
+    <title>{title} — Wolf</title>
+    <meta name="robots" content="index,follow" />
+  </head>
+  <body>
+    <div class="legal-shell">
+      <header class="legal-header">
+        <a class="brand" href="/"><img src="/wolf-icon.png" alt="" />WOLF<span>.</span></a>
+        <nav aria-label="Rechtliche Informationen">
+          <a href="/impressum">Impressum</a>
+          <a href="/datenschutz">Datenschutz</a>
+          <a href="/nutzungsbedingungen">Nutzungsbedingungen</a>
+        </nav>
+      </header>
+      <main>
+        <div class="eyebrow">WOLF · RECHTLICHE INFORMATIONEN</div>
+        <h1>{title}</h1>
+        <p class="updated">Stand: {updated}</p>
+        <article class="legal-content">
+          <slot />
+        </article>
+      </main>
+      <footer>
+        <a href="/">Zur Startseite</a>
+        <span>·</span>
+        <a href="/impressum">Impressum</a>
+        <span>·</span>
+        <a href="/datenschutz">Datenschutz</a>
+        <span>·</span>
+        <a href="/nutzungsbedingungen">Nutzungsbedingungen</a>
+      </footer>
+    </div>
+  </body>
+</html>
+
+<style>
+  :global(*) { box-sizing: border-box; }
+  :global(html) { min-width: 320px; background: #101116; color-scheme: dark; }
+  :global(body) {
+    margin: 0;
+    color: #eeedf3;
+    background: radial-gradient(ellipse at 78% 12%, rgba(80, 57, 143, .14), transparent 34rem), #101116;
+    font: 14px/1.7 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  :global(a) { color: inherit; text-decoration: none; }
+  .legal-shell { width: min(940px, calc(100% - 36px)); margin: 0 auto; }
+  .legal-header { min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid #292a33; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 850; letter-spacing: .16em; }
+  .brand img { width: 30px; height: 30px; border: 1px solid #725cbd; border-radius: 9px; object-fit: cover; }
+  .brand span { color: #a68aff; }
+  nav, footer { display: flex; align-items: center; gap: 17px; color: #aaa8b5; font-size: 11px; }
+  nav a:hover, footer a:hover { color: #d3c4ff; }
+  main { max-width: 780px; margin: 50px auto 68px; }
+  .eyebrow { color: #a995ed; font-size: 9px; font-weight: 750; letter-spacing: .17em; }
+  h1 { margin: 8px 0 0; font-size: clamp(30px, 5vw, 42px); line-height: 1.15; letter-spacing: -.05em; }
+  .updated { margin: 8px 0 28px; color: #85838f; font-size: 10px; }
+  .legal-content { color: #c4c2cd; font-size: 13px; }
+  .legal-content h2 { margin: 28px 0 8px; color: #f0eef6; font-size: 17px; letter-spacing: -.02em; }
+  .legal-content h3 { margin: 19px 0 6px; color: #e2deec; font-size: 14px; }
+  .legal-content p { margin: 7px 0 12px; }
+  .legal-content ul, .legal-content ol { padding-left: 22px; }
+  .legal-content li { margin: 5px 0; }
+  .legal-content a { color: #baa7ff; text-decoration: underline; text-underline-offset: 3px; }
+  .placeholder { display: inline-block; padding: 2px 6px; border: 1px solid #725f31; border-radius: 4px; color: #f0ce84; background: #2a2519; }
+  .notice { margin: 17px 0; padding: 12px 14px; border: 1px solid #55462a; border-radius: 8px; color: #e5ce9e; background: #211d16; font-size: 11px; }
+  footer { min-height: 56px; justify-content: center; border-top: 1px solid #292a33; font-size: 10px; }
+  @media (max-width: 600px) {
+    .legal-header { align-items: flex-start; flex-direction: column; padding: 16px 0; }
+    nav { flex-wrap: wrap; gap: 8px 14px; }
+    main { margin: 34px auto 48px; }
+    footer { flex-wrap: wrap; gap: 8px 12px; padding: 14px 0; }
+  }
+</style>

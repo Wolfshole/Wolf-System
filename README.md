@@ -1,0 +1,104 @@
+# Wolf Moderationsbot
+
+Wolf ist ein Discord-Moderationsbot mit einem Astro-Dashboard. Für lokale Entwicklung werden der Bot und das Dashboard in getrennten Terminals gestartet.
+
+## Voraussetzungen
+
+- Node.js 22.13 oder neuer
+- Eine Discord-Anwendung mit Bot
+- `npm install` im Projektordner
+
+## Discord und lokale Konfiguration
+
+1. Erstelle oder öffne die Wolf-Anwendung im [Discord Developer Portal](https://discord.com/developers/applications).
+2. Kopiere `.env.example` nach `.env` oder ergänze die vorhandene `.env`, ohne vorhandene Bot-Werte zu überschreiben.
+3. Setze `DISCORD_CLIENT_ID` auf die Anwendungs-ID und `DISCORD_CLIENT_SECRET` auf das OAuth2-Client-Secret.
+4. Trage unter **OAuth2 → Redirects** die lokale Callback-URL `http://localhost:4321/api/auth/callback` und für den Produktivbetrieb `https://w0lf-system.netlify.app/api/auth/callback` ein. `DISCORD_REDIRECT_URI` muss jeweils exakt zur verwendeten Umgebung passen.
+5. Setze `TOKEN` auf das Bot-Token. `BOT_API_KEY` muss als gemeinsamer, zufälliger geheimer Schlüssel sowohl dem Bot als auch dem Dashboard bekannt sein.
+6. Aktiviere unter **Bot → Privileged Gateway Intents** den **Server Members Intent** für Welcome-/Leave- und Mitglieder-Logs sowie den **Message Content Intent** für Nachrichten-Logs.
+7. Für YouTube/Twitch unter OAuth2 jeweils lokale und produktive Callback-URLs registrieren und die jeweiligen Client-ID/Secrets in der passenden Umgebung setzen. Zugriffstokens dieser Anbieter werden nicht dauerhaft gespeichert.
+
+OAuth2-Client-Secret, Bot-Token und `BOT_API_KEY` gehören nur in `.env`; veröffentliche sie nicht und sende sie nicht im Chat.
+
+## Starten
+
+Terminal 1 – Dashboard:
+
+```powershell
+npm run site:dev
+```
+
+Terminal 2 – Discord-Bot:
+
+```powershell
+npm run dev
+```
+
+Terminal 3 – Statusmonitor:
+
+1. Setze `STATUS_MONITOR_KEY` in `.env` auf einen zufälligen, geheimen Wert und trage denselben Schlüssel auch auf dem Monitor-Rechner ein.
+2. Setze `STATUS_PUBLIC_URL` auf die öffentliche Adresse, unter der das Dashboard erreichbar ist.
+3. Starte den Monitor mit:
+
+```powershell
+npm run status:monitor
+```
+
+Der Monitor prüft Website, Dashboard und Discord-Bot standardmäßig jede Minute. Messungen werden lokal gepuffert, falls das Dashboard vorübergehend nicht erreichbar ist, und später übertragen. Für zuverlässige Messungen muss der Monitor dauerhaft auf einem **anderen, ständig erreichbaren Rechner bzw. Host** als Dashboard und Bot laufen. Wird der Monitor beendet oder schläft sein Rechner, werden die fehlenden Messungen nach drei Minuten als unbekannt und im Verlauf grau angezeigt. Die Statusseite ist öffentlich unter `/status` erreichbar; Verfügbarkeitswerte entstehen ab Start des Monitors und beruhen auf den gespeicherten Messungen der letzten 30 Tage. Nicht gemessene Zeiträume zählen nicht als Ausfall.
+
+Slash-Commands registrierst du mit `npm run deploy`. Für eine schnelle Test-Registrierung setze `DEV_MODE=true` und `DEV_GUILD_ID` auf deine Testserver-ID; globale Commands registrierst du mit `DEV_MODE=false`.
+
+Öffne anschließend `http://localhost:4321`. Über **Bot einladen** wird Wolf zu Discord hinzugefügt; über **Dashboard** meldest du dich mit Discord an. Das OAuth-Konto muss auf dem Server **Server verwalten** oder **Administrator** besitzen. Das Profilmenü enthält persönliche Einstellungen, Verbindungen und Abmelden; die Glocke öffnet den Benachrichtigungsbereich.
+
+Der Bot übermittelt die Serverliste beim Start, bei Serverbeitritten/-austritten und danach alle 30 Sekunden; die Dashboard-Seite aktualisiert die Bot-Statusanzeigen automatisch. Zusätzlich lädt das Dashboard die vom angemeldeten Benutzer verwaltbaren Discord-Server im Minutentakt neu, auch wenn Wolf dort noch nicht eingeladen wurde. Dafür werden Discord-OAuth-Tokens verschlüsselt in der Datenbank gespeichert; die Verschlüsselung ist an `DISCORD_CLIENT_SECRET` gebunden. Nach dem Update müssen bestehende Dashboard-Sitzungen einmalig erneut mit Discord anmelden, damit die Token erteilt werden. Im Produktivbetrieb läuft das Dashboard auf Netlify unter `https://w0lf-system.netlify.app`, der Discord-Bot bleibt auf Infynix. Setze dort `API_URL=https://w0lf-system.netlify.app` und verwende denselben `BOT_API_KEY` auf beiden Hosts.
+
+Für einen lokalen Produktionsbuild:
+
+```powershell
+npm run site:build
+```
+
+## Produktivbetrieb mit Netlify und Infynix
+
+Netlify baut und betreibt die vollständige Astro-Anwendung einschließlich Dashboard und API. `netlify.toml` enthält den Build-Befehl. Lege in Netlify ein Site-Projekt mit dem Namen `w0lf-system` an, sofern dieser Name verfügbar ist; dadurch entsteht die Netlify-Subdomain `https://w0lf-system.netlify.app`. Eine eigene Domain ist dafür nicht nötig.
+
+Die Netlify-Funktionen brauchen eine dauerhafte Datenbank. Die bisherige lokale SQLite-Datei ist nur für lokale Entwicklung und Tests gedacht; auf Netlify wäre sie nicht persistent. Die Anwendung verwendet im Netlify-Betrieb die MySQL-Datenbank von Infynix. Trage die folgenden Werte in **Netlify → Site configuration → Environment variables** ein:
+
+| Variable | Wert |
+| --- | --- |
+| `DB_HOST` | `database.infynix.de` |
+| `DB_PORT` | `23806` |
+| `DB_NAME` | Datenbankname aus dem Infynix-Panel |
+| `DB_USER` | Datenbankbenutzer aus dem Infynix-Panel |
+| `DB_PASSWORD` | Datenbankpasswort aus dem Infynix-Panel |
+| `DB_SSL` | Standard ist `true`; setze `false` nur, wenn Infynix kein TLS unterstützt |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Discord-Anwendungsdaten |
+| `DISCORD_REDIRECT_URI` | `https://w0lf-system.netlify.app/api/auth/callback` |
+| `TOKEN` | Discord-Bot-Token (wird vom Dashboard zum Abruf der Bot-Kanäle benötigt) |
+| `BOT_API_KEY` | Gemeinsames, langes Geheimnis für Bot und Dashboard |
+| `STATUS_MONITOR_KEY` | Gemeinsames Geheimnis für den optionalen Statusmonitor |
+| `STATUS_PUBLIC_URL` | `https://w0lf-system.netlify.app` |
+
+YouTube-/Twitch-OAuth-Zugangsdaten sind optional. Falls diese Funktionen verwendet werden, registriere zusätzlich `https://w0lf-system.netlify.app/api/connections/youtube/callback` und `https://w0lf-system.netlify.app/api/connections/twitch/callback` bei den jeweiligen Anbietern und setze die zugehörigen Variablen in Netlify.
+
+Im Infynix-Panel müssen externe Datenbankverbindungen für den Netlify-Dienst erlaubt sein. Falls Infynix eine IP-Freigabe verlangt, muss sie mit den von Netlify unterstützten ausgehenden IP-Adressen kompatibel sein. Der Datenbankbenutzer benötigt Rechte zum Anlegen der Tabellen. Die Zugangsdaten gehören ausschließlich in die geschützten Umgebungsvariablen von Netlify bzw. Infynix, niemals in Git oder den Chat. Die Tabellen werden beim ersten Start der Netlify-Funktion automatisch angelegt.
+
+Auf Infynix läuft nur der Discord-Bot. Setze dort `API_URL=https://w0lf-system.netlify.app`, `TOKEN` und denselben `BOT_API_KEY` wie in Netlify. Setze `STATUS_PUBLIC_URL` auf dem Rechner des Statusmonitors auf dieselbe Netlify-Adresse. Netlify und Infynix müssen dieselben Discord-Client- und Bot-Konfigurationen verwenden.
+
+Bestehende Daten aus der lokalen SQLite-Datei werden nicht automatisch zu Infynix übertragen. Stoppe vor der Migration Dashboard und Bot, sichere `.data/wolf.sqlite` und trage die Infynix-Datenbankwerte vorübergehend in `.env` ein. Die Quelldatei ist standardmäßig `.data/wolf.sqlite`; für einen anderen Pfad setze `WOLF_DATABASE_PATH`. Starte dann:
+
+```powershell
+npm run db:migrate:mysql
+```
+
+Das Skript legt das MySQL-/MariaDB-Schema an und überträgt die vorhandenen Tabellen ohne Quelldaten zu löschen. Verwende dafür eine leere Zieldatenbank; vorhandene Datensätze mit denselben Schlüsseln werden durch die SQLite-Daten aktualisiert. Ein erneuter Lauf ist dadurch möglich. Prüfe die ausgegebenen Tabellenzahlen und melde dich nach dem Wechsel einmal neu am Dashboard an. Für lokale Entwicklung ohne `DB_*`-Variablen bleibt SQLite aktiv.
+
+## Rechtliche Seiten
+
+Die öffentlichen Seiten `/impressum`, `/datenschutz` und `/nutzungsbedingungen` sind Entwürfe auf Basis der aktuell implementierten Funktionen. Vor einer öffentlichen Nutzung müssen mindestens die markierte ladungsfähige Anschrift, die genaue Infynix-Gesellschaft, die Vertrags- und Regionsangaben von Netlify, Protokollaufbewahrung und gegebenenfalls Unterauftragnehmer geprüft und ergänzt werden. Prüfe außerdem, ob für den Einsatz durch Serverbetreiber ein Auftragsverarbeitungsvertrag benötigt wird. Die Rechtstexte sind keine anwaltliche Prüfung.
+
+Die Datenschutzerklärung nennt die derzeitige Datenverarbeitung: Discord-OAuth, optionale YouTube-/Twitch-Profilverbindungen, Servereinstellungen, Verwarnungen, optionale Discord-Logging-Kanäle und den Statusmonitor. Es gibt keine Tracking-/Werbe-Cookies; verwendet werden technisch notwendige OAuth- und Sitzungscookies. Rechtstexte müssen bei Änderungen an Funktionen, Anbietern oder Speicherfristen angepasst werden.
+
+## Dashboard-Module
+
+Die Serverauswahl und Discord-OAuth-Anmeldung sind eingerichtet. Willkommen- und Abschiedsnachrichten sowie ein Logging-Kanal lassen sich pro Server konfigurieren. Das Logging protokolliert bearbeitete und gelöschte Nachrichten sowie Mitgliederbeitritte und -austritte. Im Ticketmodul lassen sich mehrere Panels mit jeweils eigener Kategorie, Support-Rolle und Panel-Kanal erstellen und bearbeiten; das Modul kann serverweise aktiviert oder deaktiviert werden. Veröffentlichte Panels erstellen private Ticket-Kanäle. Geschlossene Tickets werden umbenannt, schreibgeschützt und ohne Transcript im Server archiviert. Die öffentliche Statusseite unter `/status` zeigt den Messstatus, 30-Tage-Verfügbarkeit und erkannte Ausfälle für Website, Dashboard und Bot. Die vorhandenen Moderationsbefehle werden angezeigt. Weitere Menüpunkte wie Support, Vorschläge und Giveaways folgen schrittweise.

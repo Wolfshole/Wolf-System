@@ -1,0 +1,10 @@
+node_modules/
+.astro/
+.netlify/
+.data/
+.npm/
+.env
+*.log
+.DS_Store
+dist/
+.cache/

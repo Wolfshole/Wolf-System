@@ -1,0 +1,32 @@
+{
+  "name": "gamingstudios-bot",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test",
+    "dev": "nodemon index.js",
+    "deploy": "node deploy-commands.js",
+    "site:dev": "astro dev",
+    "site:build": "astro build",
+    "site:preview": "astro preview",
+    "db:migrate:mysql": "node scripts/migrate-sqlite-to-mysql.mjs",
+    "status:monitor": "node utils/status-monitor.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@astrojs/netlify": "^8.2.14",
+    "astro": "^7.4.13",
+    "axios": "^1.18.0",
+    "discord.js": "^14.26.4",
+    "dotenv": "^17.4.2",
+    "mysql2": "^3.26.0",
+    "nodemon": "^3.1.14"
+  }
+}

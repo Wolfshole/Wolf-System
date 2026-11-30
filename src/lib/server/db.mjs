@@ -1,0 +1,1221 @@
+import "dotenv/config";
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import mysql from "mysql2/promise";
+import { statusMonitorIntervalMs, statusServices } from "../status.mjs";
+
+const mysqlEnvironmentNames = ["DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"];
+const hasMysqlConfiguration = mysqlEnvironmentNames.some((name) =>
+  Object.hasOwn(process.env, name),
+);
+const isNetlify = process.env.NETLIFY === "true";
+
+if (isNetlify && !hasMysqlConfiguration) {
+  throw new Error("Netlify benötigt eine dauerhafte Datenbank. Setze DB_HOST, DB_NAME, DB_USER und DB_PASSWORD.");
+}
+if (hasMysqlConfiguration && mysqlEnvironmentNames.some((name) => !process.env[name])) {
+  throw new Error("Für die MySQL-Datenbank müssen DB_HOST, DB_NAME, DB_USER und DB_PASSWORD gesetzt sein.");
+}
+
+const useMysql = hasMysqlConfiguration;
+let sqliteDatabase = null;
+let mysqlPool = null;
+
+if (useMysql) {
+  const port = Number(process.env.DB_PORT || 3306);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error("DB_PORT muss eine gültige Portnummer sein.");
+  }
+
+  mysqlPool = mysql.createPool({
+    host: process.env.DB_HOST,
+    port,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
+    waitForConnections: true,
+    connectionLimit: 3,
+    queueLimit: 0,
+    charset: "utf8mb4",
+    dateStrings: true,
+    enableKeepAlive: true,
+    ssl: process.env.DB_SSL === "false" ? undefined : {},
+  });
+} else {
+  const databasePath = process.env.WOLF_DATABASE_PATH
+    ? resolve(process.env.WOLF_DATABASE_PATH)
+    : join(process.cwd(), ".data", "wolf.sqlite");
+  mkdirSync(dirname(databasePath), { recursive: true });
+  sqliteDatabase = new DatabaseSync(databasePath);
+  sqliteDatabase.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS guild_settings (
+      guild_id TEXT PRIMARY KEY,
+      welcome_enabled INTEGER NOT NULL DEFAULT 0,
+      welcome_channel_id TEXT,
+      welcome_message TEXT NOT NULL DEFAULT '👋 Willkommen {user}!',
+      leave_enabled INTEGER NOT NULL DEFAULT 0,
+      leave_channel_id TEXT,
+      leave_message TEXT NOT NULL DEFAULT '😢 {user} hat den Server verlassen.',
+      log_channel_id TEXT,
+      modules_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS guild_ticket_settings (
+      guild_id TEXT PRIMARY KEY,
+      category_id TEXT NOT NULL,
+      support_role_id TEXT NOT NULL,
+      panel_channel_id TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS guild_ticket_panels (
+      panel_id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      category_id TEXT,
+      support_role_id TEXT,
+      panel_channel_id TEXT,
+      message_id TEXT,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS guild_ticket_panels_guild_idx ON guild_ticket_panels (guild_id);
+
+    CREATE TABLE IF NOT EXISTS dashboard_sessions (
+      session_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      avatar TEXT,
+      guilds_json TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      oauth_tokens TEXT,
+      guilds_synced_at INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS oauth_states (
+      state_hash TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      guild_id TEXT,
+      session_hash TEXT,
+      expires_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bot_guilds (
+      guild_id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      icon TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS bot_heartbeat (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      last_seen_at INTEGER NOT NULL,
+      guild_count INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS status_checks (
+      service_id TEXT NOT NULL,
+      checked_at INTEGER NOT NULL,
+      is_up INTEGER NOT NULL,
+      latency_ms INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (service_id, checked_at)
+    );
+    CREATE INDEX IF NOT EXISTS status_checks_service_time_idx
+      ON status_checks (service_id, checked_at DESC);
+
+    CREATE TABLE IF NOT EXISTS status_incidents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      service_id TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      resolved_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS status_incidents_started_idx
+      ON status_incidents (started_at DESC);
+
+    CREATE TABLE IF NOT EXISTS warnings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      moderator_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS warnings_guild_user_idx
+      ON warnings (guild_id, user_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS user_preferences (
+      user_id TEXT PRIMARY KEY,
+      language TEXT NOT NULL DEFAULT 'de',
+      theme TEXT NOT NULL DEFAULT 'dark',
+      background_color TEXT NOT NULL DEFAULT '#101116',
+      surface_color TEXT NOT NULL DEFAULT '#191a22',
+      accent_color TEXT NOT NULL DEFAULT '#a68aff',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS user_connections (
+      user_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      external_id TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      avatar_url TEXT,
+      connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, provider)
+    );
+
+    CREATE TABLE IF NOT EXISTS user_social_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      url TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      read_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS user_notifications_unread_idx
+      ON user_notifications (user_id, read_at, id DESC);
+  `);
+
+  const guildSettingsColumns = new Set(
+    sqliteDatabase.prepare("PRAGMA table_info(guild_settings)").all().map((column) => column.name),
+  );
+  if (!guildSettingsColumns.has("log_channel_id")) {
+    sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN log_channel_id TEXT");
+  }
+  const sessionColumns = new Set(
+    sqliteDatabase.prepare("PRAGMA table_info(dashboard_sessions)").all().map((column) => column.name),
+  );
+  if (!sessionColumns.has("oauth_tokens")) {
+    sqliteDatabase.exec("ALTER TABLE dashboard_sessions ADD COLUMN oauth_tokens TEXT");
+  }
+  if (!sessionColumns.has("guilds_synced_at")) {
+    sqliteDatabase.exec("ALTER TABLE dashboard_sessions ADD COLUMN guilds_synced_at INTEGER NOT NULL DEFAULT 0");
+  }
+  sqliteDatabase.exec(`
+    INSERT OR IGNORE INTO guild_ticket_panels (
+      panel_id, guild_id, name, category_id, support_role_id, panel_channel_id
+    )
+    SELECT guild_id, guild_id, 'Support',
+      category_id, support_role_id, panel_channel_id
+    FROM guild_ticket_settings
+  `);
+}
+
+export const database = sqliteDatabase;
+
+if (useMysql) {
+  const mysqlTables = [
+    `CREATE TABLE IF NOT EXISTS guild_settings (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      welcome_enabled TINYINT NOT NULL DEFAULT 0,
+      welcome_channel_id VARCHAR(32) NULL,
+      welcome_message TEXT NOT NULL,
+      leave_enabled TINYINT NOT NULL DEFAULT 0,
+      leave_channel_id VARCHAR(32) NULL,
+      leave_message TEXT NOT NULL,
+      log_channel_id VARCHAR(32) NULL,
+      modules_json LONGTEXT NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS dashboard_sessions (
+      session_hash CHAR(64) PRIMARY KEY,
+      user_id VARCHAR(32) NOT NULL,
+      username VARCHAR(255) NOT NULL,
+      avatar VARCHAR(128) NULL,
+      guilds_json LONGTEXT NOT NULL,
+      expires_at BIGINT NOT NULL,
+      oauth_tokens TEXT NULL,
+      guilds_synced_at BIGINT NOT NULL DEFAULT 0,
+      KEY dashboard_sessions_expiry_idx (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_ticket_settings (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      category_id VARCHAR(32) NOT NULL,
+      support_role_id VARCHAR(32) NOT NULL,
+      panel_channel_id VARCHAR(32) NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_ticket_panels (
+      panel_id VARCHAR(64) PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      name VARCHAR(100) NOT NULL,
+      category_id VARCHAR(32) NULL,
+      support_role_id VARCHAR(32) NULL,
+      panel_channel_id VARCHAR(32) NULL,
+      message_id VARCHAR(32) NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      KEY guild_ticket_panels_guild_idx (guild_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS oauth_states (
+      state_hash CHAR(64) PRIMARY KEY,
+      kind VARCHAR(64) NOT NULL,
+      guild_id VARCHAR(32) NULL,
+      session_hash CHAR(64) NULL,
+      expires_at BIGINT NOT NULL,
+      KEY oauth_states_expiry_idx (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS bot_guilds (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      name VARCHAR(255) NOT NULL,
+      icon VARCHAR(255) NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS bot_heartbeat (
+      id TINYINT PRIMARY KEY,
+      last_seen_at BIGINT NOT NULL,
+      guild_count INT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS status_checks (
+      service_id VARCHAR(32) NOT NULL,
+      checked_at BIGINT NOT NULL,
+      is_up TINYINT NOT NULL,
+      latency_ms INT NOT NULL DEFAULT 0,
+      PRIMARY KEY (service_id, checked_at),
+      KEY status_checks_service_time_idx (service_id, checked_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS status_incidents (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      service_id VARCHAR(32) NOT NULL,
+      started_at BIGINT NOT NULL,
+      resolved_at BIGINT NULL,
+      KEY status_incidents_started_idx (started_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS warnings (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      moderator_id VARCHAR(32) NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY warnings_guild_user_idx (guild_id, user_id, id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS user_preferences (
+      user_id VARCHAR(32) PRIMARY KEY,
+      language VARCHAR(8) NOT NULL DEFAULT 'de',
+      theme VARCHAR(16) NOT NULL DEFAULT 'dark',
+      background_color CHAR(7) NOT NULL DEFAULT '#101116',
+      surface_color CHAR(7) NOT NULL DEFAULT '#191a22',
+      accent_color CHAR(7) NOT NULL DEFAULT '#a68aff',
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS user_connections (
+      user_id VARCHAR(32) NOT NULL,
+      provider VARCHAR(32) NOT NULL,
+      external_id VARCHAR(255) NOT NULL,
+      display_name VARCHAR(255) NOT NULL,
+      avatar_url TEXT NULL,
+      connected_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, provider)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS user_social_links (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id VARCHAR(32) NOT NULL,
+      label VARCHAR(40) NOT NULL,
+      url VARCHAR(2048) NOT NULL,
+      KEY user_social_links_user_idx (user_id, id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS user_notifications (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id VARCHAR(32) NOT NULL,
+      title VARCHAR(255) NOT NULL,
+      message TEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      read_at TIMESTAMP NULL,
+      KEY user_notifications_unread_idx (user_id, read_at, id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  ];
+  for (const statement of mysqlTables) await mysqlPool.query(statement);
+  await mysqlPool.query(`
+    INSERT IGNORE INTO guild_ticket_panels (
+      panel_id, guild_id, name, category_id, support_role_id, panel_channel_id
+    )
+    SELECT guild_id, guild_id, 'Support',
+      category_id, support_role_id, panel_channel_id
+    FROM guild_ticket_settings
+  `);
+}
+
+async function selectOne(sql, parameters = [], connection = null) {
+  if (mysqlPool) {
+    const [rows] = await (connection || mysqlPool).execute(sql, parameters);
+    return rows[0] ?? null;
+  }
+  return sqliteDatabase.prepare(sql).get(...parameters) ?? null;
+}
+
+async function selectMany(sql, parameters = [], connection = null) {
+  if (mysqlPool) {
+    const [rows] = await (connection || mysqlPool).execute(sql, parameters);
+    return rows;
+  }
+  return sqliteDatabase.prepare(sql).all(...parameters);
+}
+
+async function execute(sql, parameters = [], connection = null) {
+  if (mysqlPool) {
+    const [result] = await (connection || mysqlPool).execute(sql, parameters);
+    return result;
+  }
+  return sqliteDatabase.prepare(sql).run(...parameters);
+}
+
+async function withTransaction(callback) {
+  if (mysqlPool) {
+    const connection = await mysqlPool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const result = await callback(connection);
+      await connection.commit();
+      return result;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+
+  sqliteDatabase.exec("BEGIN IMMEDIATE");
+  try {
+    const result = await callback(null);
+    sqliteDatabase.exec("COMMIT");
+    return result;
+  } catch (error) {
+    sqliteDatabase.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export async function closeDatabase() {
+  if (mysqlPool) {
+    const pool = mysqlPool;
+    mysqlPool = null;
+    await pool.end();
+    return;
+  }
+  if (sqliteDatabase) {
+    sqliteDatabase.close();
+    sqliteDatabase = null;
+  }
+}
+
+export async function migrateSqliteToMysql(sourcePath) {
+  if (!mysqlPool) {
+    throw new Error("Die SQLite-Migration benötigt die konfigurierte MySQL-Datenbank.");
+  }
+  if (!existsSync(sourcePath)) {
+    throw new Error(`SQLite-Datenbank nicht gefunden: ${sourcePath}`);
+  }
+
+  const migrationTables = {
+    guild_settings: [
+      "guild_id", "welcome_enabled", "welcome_channel_id", "welcome_message",
+      "leave_enabled", "leave_channel_id", "leave_message", "log_channel_id",
+      "modules_json", "updated_at",
+    ],
+    guild_ticket_settings: [
+      "guild_id", "category_id", "support_role_id", "panel_channel_id", "updated_at",
+    ],
+    guild_ticket_panels: [
+      "panel_id", "guild_id", "name", "category_id", "support_role_id",
+      "panel_channel_id", "message_id", "updated_at",
+    ],
+    dashboard_sessions: [
+      "session_hash", "user_id", "username", "avatar", "guilds_json", "expires_at",
+      "oauth_tokens", "guilds_synced_at",
+    ],
+    oauth_states: ["state_hash", "kind", "guild_id", "session_hash", "expires_at"],
+    bot_guilds: ["guild_id", "name", "icon"],
+    bot_heartbeat: ["id", "last_seen_at", "guild_count"],
+    status_checks: ["service_id", "checked_at", "is_up", "latency_ms"],
+    status_incidents: ["id", "service_id", "started_at", "resolved_at"],
+    warnings: ["id", "guild_id", "user_id", "moderator_id", "reason", "created_at"],
+    user_preferences: [
+      "user_id", "language", "theme", "background_color", "surface_color",
+      "accent_color", "updated_at",
+    ],
+    user_connections: [
+      "user_id", "provider", "external_id", "display_name", "avatar_url", "connected_at",
+    ],
+    user_social_links: ["id", "user_id", "label", "url"],
+    user_notifications: ["id", "user_id", "title", "message", "created_at", "read_at"],
+  };
+  const migrationPrimaryKeys = {
+    guild_settings: ["guild_id"],
+    guild_ticket_settings: ["guild_id"],
+    guild_ticket_panels: ["panel_id"],
+    dashboard_sessions: ["session_hash"],
+    oauth_states: ["state_hash"],
+    bot_guilds: ["guild_id"],
+    bot_heartbeat: ["id"],
+    status_checks: ["service_id", "checked_at"],
+    status_incidents: ["id"],
+    warnings: ["id"],
+    user_preferences: ["user_id"],
+    user_connections: ["user_id", "provider"],
+    user_social_links: ["id"],
+    user_notifications: ["id"],
+  };
+  const legacyDefaults = {
+    "guild_settings.log_channel_id": null,
+    "dashboard_sessions.oauth_tokens": null,
+    "dashboard_sessions.guilds_synced_at": 0,
+  };
+  const sourceDatabase = new DatabaseSync(resolve(sourcePath));
+  const migrated = {};
+
+  try {
+    sourceDatabase.exec("BEGIN");
+    for (const [table, columns] of Object.entries(migrationTables)) {
+      const exists = sourceDatabase
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table);
+      if (!exists) {
+        if (table === "guild_ticket_settings") {
+          migrated[table] = 0;
+          continue;
+        }
+        throw new Error(`Die SQLite-Tabelle "${table}" fehlt; Migration abgebrochen.`);
+      }
+
+      const sourceColumns = new Set(
+        sourceDatabase.prepare(`PRAGMA table_info("${table}")`).all().map((column) => column.name),
+      );
+      const missingColumns = columns.filter((column) =>
+        !sourceColumns.has(column) && !Object.hasOwn(legacyDefaults, `${table}.${column}`),
+      );
+      if (missingColumns.length) {
+        throw new Error(`In der SQLite-Tabelle "${table}" fehlen Spalten: ${missingColumns.join(", ")}.`);
+      }
+
+      const rows = sourceDatabase.prepare(`SELECT * FROM "${table}"`).all();
+      const placeholders = columns.map(() => "?").join(", ");
+      const assignments = columns
+        .filter((column) => !migrationPrimaryKeys[table].includes(column))
+        .map((column) => `\`${column}\` = VALUES(\`${column}\`)`)
+        .join(", ");
+      const statement = `
+        INSERT INTO \`${table}\` (${columns.map((column) => `\`${column}\``).join(", ")})
+        VALUES (${placeholders})
+        ON DUPLICATE KEY UPDATE ${assignments}
+      `;
+
+      await withTransaction(async (connection) => {
+        for (const row of rows) {
+          const values = columns.map((column) =>
+            sourceColumns.has(column)
+              ? row[column]
+              : legacyDefaults[`${table}.${column}`],
+          );
+          await execute(statement, values, connection);
+        }
+      });
+      migrated[table] = rows.length;
+    }
+    sourceDatabase.exec("COMMIT");
+    return migrated;
+  } catch (error) {
+    sourceDatabase.exec("ROLLBACK");
+    throw error;
+  } finally {
+    sourceDatabase.close();
+  }
+}
+
+export async function checkDatabaseConnection() {
+  await selectOne("SELECT 1");
+}
+
+export async function cleanupExpiredAuthData(now = Date.now()) {
+  await execute("DELETE FROM dashboard_sessions WHERE expires_at <= ?", [now]);
+  await execute("DELETE FROM oauth_states WHERE expires_at <= ?", [now]);
+}
+
+let lastAuthDataCleanup = 0;
+async function maybeCleanupExpiredAuthData() {
+  const now = Date.now();
+  if (now - lastAuthDataCleanup < 15 * 60 * 1000) return;
+  await cleanupExpiredAuthData(now);
+  lastAuthDataCleanup = now;
+}
+
+await cleanupExpiredAuthData();
+
+if (!useMysql) {
+  const authDataCleanupTimer = setInterval(() => {
+    void cleanupExpiredAuthData().catch((error) => {
+      console.error("[Database] Abgelaufene Authentifizierungsdaten konnten nicht bereinigt werden:", error);
+    });
+  }, 15 * 60 * 1000);
+  authDataCleanupTimer.unref();
+}
+
+export async function getGuildSettings(guildId) {
+  const row = await selectOne("SELECT * FROM guild_settings WHERE guild_id = ?", [guildId]);
+
+  if (!row) {
+    return {
+      welcome_enabled: false,
+      welcome_channel_id: null,
+      welcome_message: "👋 Willkommen {user}!",
+      leave_enabled: false,
+      leave_channel_id: null,
+      leave_message: "😢 {user} hat den Server verlassen.",
+      log_channel_id: null,
+      modules: {},
+    };
+  }
+
+  return {
+    welcome_enabled: Boolean(row.welcome_enabled),
+    welcome_channel_id: row.welcome_channel_id,
+    welcome_message: row.welcome_message,
+    leave_enabled: Boolean(row.leave_enabled),
+    leave_channel_id: row.leave_channel_id,
+    leave_message: row.leave_message,
+    log_channel_id: row.log_channel_id,
+    modules: JSON.parse(row.modules_json),
+  };
+}
+
+export async function getGuildTicketSettings(guildId) {
+  const row = await selectOne(
+    "SELECT category_id, support_role_id, panel_channel_id FROM guild_ticket_settings WHERE guild_id = ?",
+    [guildId],
+  );
+  return {
+    category_id: row?.category_id ?? null,
+    support_role_id: row?.support_role_id ?? null,
+    panel_channel_id: row?.panel_channel_id ?? null,
+  };
+}
+
+export async function saveGuildTicketSettings(guildId, settings) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_ticket_settings (guild_id, category_id, support_role_id, panel_channel_id)
+      VALUES (?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        category_id = VALUES(category_id),
+        support_role_id = VALUES(support_role_id),
+        panel_channel_id = VALUES(panel_channel_id)
+    `, [guildId, settings.category_id, settings.support_role_id, settings.panel_channel_id]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_ticket_settings (guild_id, category_id, support_role_id, panel_channel_id)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      category_id = excluded.category_id,
+      support_role_id = excluded.support_role_id,
+      panel_channel_id = excluded.panel_channel_id,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, settings.category_id, settings.support_role_id, settings.panel_channel_id]);
+}
+
+export async function getGuildTicketPanels(guildId) {
+  return selectMany(
+    `SELECT panel_id, guild_id, name, category_id, support_role_id, panel_channel_id, message_id
+     FROM guild_ticket_panels WHERE guild_id = ? ORDER BY updated_at ASC, panel_id ASC`,
+    [guildId],
+  );
+}
+
+export async function saveGuildTicketPanel(guildId, panel) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_ticket_panels (
+        panel_id, guild_id, name, category_id, support_role_id, panel_channel_id, message_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        name = VALUES(name),
+        category_id = VALUES(category_id),
+        support_role_id = VALUES(support_role_id),
+        panel_channel_id = VALUES(panel_channel_id),
+        message_id = VALUES(message_id)
+    `, [
+      panel.panel_id,
+      guildId,
+      panel.name,
+      panel.category_id,
+      panel.support_role_id,
+      panel.panel_channel_id,
+      panel.message_id ?? null,
+    ]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_ticket_panels (
+      panel_id, guild_id, name, category_id, support_role_id, panel_channel_id, message_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(panel_id) DO UPDATE SET
+      name = excluded.name,
+      category_id = excluded.category_id,
+      support_role_id = excluded.support_role_id,
+      panel_channel_id = excluded.panel_channel_id,
+      message_id = excluded.message_id,
+      updated_at = CURRENT_TIMESTAMP
+  `, [
+    panel.panel_id,
+    guildId,
+    panel.name,
+    panel.category_id,
+    panel.support_role_id,
+    panel.panel_channel_id,
+    panel.message_id ?? null,
+  ]);
+}
+
+export async function setGuildTicketModuleEnabled(guildId, enabled) {
+  const { modules } = await getGuildSettings(guildId);
+  const updatedModules = { ...modules, tickets: Boolean(enabled) };
+  const serializedModules = JSON.stringify(updatedModules);
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_settings (
+        guild_id, welcome_message, leave_message, modules_json
+      ) VALUES (?, '👋 Willkommen {user}!', '😢 {user} hat den Server verlassen.', ?)
+      ON DUPLICATE KEY UPDATE modules_json = VALUES(modules_json)
+    `, [guildId, serializedModules]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_settings (guild_id, modules_json)
+    VALUES (?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      modules_json = excluded.modules_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, serializedModules]);
+}
+
+export async function saveGuildLogChannel(guildId, channelId) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_settings (guild_id, log_channel_id, welcome_message, leave_message, modules_json)
+      VALUES (?, ?, '👋 Willkommen {user}!', '😢 {user} hat den Server verlassen.', '{}')
+      ON DUPLICATE KEY UPDATE log_channel_id = VALUES(log_channel_id)
+    `, [guildId, channelId]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_settings (guild_id, log_channel_id, updated_at)
+    VALUES (?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      log_channel_id = excluded.log_channel_id,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, channelId]);
+}
+
+export async function saveGuildSettings(guildId, settings) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_settings (
+        guild_id, welcome_enabled, welcome_channel_id, welcome_message,
+        leave_enabled, leave_channel_id, leave_message, modules_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, '{}')
+      ON DUPLICATE KEY UPDATE
+        welcome_enabled = VALUES(welcome_enabled),
+        welcome_channel_id = VALUES(welcome_channel_id),
+        welcome_message = VALUES(welcome_message),
+        leave_enabled = VALUES(leave_enabled),
+        leave_channel_id = VALUES(leave_channel_id),
+        leave_message = VALUES(leave_message)
+    `, [
+      guildId,
+      Number(settings.welcome_enabled),
+      settings.welcome_channel_id,
+      settings.welcome_message,
+      Number(settings.leave_enabled),
+      settings.leave_channel_id,
+      settings.leave_message,
+    ]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_settings (
+      guild_id, welcome_enabled, welcome_channel_id, welcome_message,
+      leave_enabled, leave_channel_id, leave_message, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      welcome_enabled = excluded.welcome_enabled,
+      welcome_channel_id = excluded.welcome_channel_id,
+      welcome_message = excluded.welcome_message,
+      leave_enabled = excluded.leave_enabled,
+      leave_channel_id = excluded.leave_channel_id,
+      leave_message = excluded.leave_message,
+      updated_at = CURRENT_TIMESTAMP
+  `, [
+    guildId,
+    Number(settings.welcome_enabled),
+    settings.welcome_channel_id,
+    settings.welcome_message,
+    Number(settings.leave_enabled),
+    settings.leave_channel_id,
+    settings.leave_message,
+  ]);
+}
+
+export async function saveOAuthState(stateHash, kind, guildId, sessionHash, expiresAt) {
+  await maybeCleanupExpiredAuthData();
+  await execute(
+    "INSERT INTO oauth_states (state_hash, kind, guild_id, session_hash, expires_at) VALUES (?, ?, ?, ?, ?)",
+    [stateHash, kind, guildId, sessionHash, expiresAt],
+  );
+}
+
+export async function consumeOAuthState(stateHash) {
+  const state = await selectOne(
+    "SELECT * FROM oauth_states WHERE state_hash = ? AND expires_at > ?",
+    [stateHash, Date.now()],
+  );
+  await execute("DELETE FROM oauth_states WHERE state_hash = ?", [stateHash]);
+  return state;
+}
+
+export async function saveSession(
+  sessionHash,
+  user,
+  guilds,
+  expiresAt,
+  encryptedOAuthTokens = null,
+  guildsSyncedAt = Date.now(),
+) {
+  await maybeCleanupExpiredAuthData();
+  const username = user.global_name || user.username;
+  const guildsJson = JSON.stringify(guilds);
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO dashboard_sessions (
+        session_hash, user_id, username, avatar, guilds_json, expires_at, oauth_tokens, guilds_synced_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        user_id = VALUES(user_id),
+        username = VALUES(username),
+        avatar = VALUES(avatar),
+        guilds_json = VALUES(guilds_json),
+        expires_at = VALUES(expires_at),
+        oauth_tokens = VALUES(oauth_tokens),
+        guilds_synced_at = VALUES(guilds_synced_at)
+    `, [
+      sessionHash,
+      user.id,
+      username,
+      user.avatar,
+      guildsJson,
+      expiresAt,
+      encryptedOAuthTokens,
+      guildsSyncedAt,
+    ]);
+    return;
+  }
+
+  await execute(`
+    INSERT OR REPLACE INTO dashboard_sessions
+      (session_hash, user_id, username, avatar, guilds_json, expires_at, oauth_tokens, guilds_synced_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `, [
+    sessionHash,
+    user.id,
+    username,
+    user.avatar,
+    guildsJson,
+    expiresAt,
+    encryptedOAuthTokens,
+    guildsSyncedAt,
+  ]);
+}
+
+export async function getSessionOAuthTokens(sessionHash) {
+  const row = await selectOne(
+    "SELECT oauth_tokens FROM dashboard_sessions WHERE session_hash = ? AND expires_at > ?",
+    [sessionHash, Date.now()],
+  );
+  return row?.oauth_tokens ?? null;
+}
+
+export async function updateSessionOAuthTokens(sessionHash, encryptedOAuthTokens) {
+  await execute(`
+    UPDATE dashboard_sessions SET oauth_tokens = ?
+    WHERE session_hash = ? AND expires_at > ?
+  `, [encryptedOAuthTokens, sessionHash, Date.now()]);
+}
+
+export async function updateSessionGuilds(sessionHash, guilds, syncedAt, encryptedOAuthTokens = null) {
+  await execute(`
+    UPDATE dashboard_sessions
+    SET guilds_json = ?,
+      guilds_synced_at = ?,
+      oauth_tokens = COALESCE(?, oauth_tokens)
+    WHERE session_hash = ? AND expires_at > ?
+  `, [JSON.stringify(guilds), syncedAt, encryptedOAuthTokens, sessionHash, Date.now()]);
+}
+
+export async function getSession(sessionHash) {
+  await maybeCleanupExpiredAuthData();
+  const row = await selectOne(
+    "SELECT * FROM dashboard_sessions WHERE session_hash = ? AND expires_at > ?",
+    [sessionHash, Date.now()],
+  );
+  if (!row) return null;
+
+  return {
+    sessionHash: row.session_hash,
+    user: {
+      id: row.user_id,
+      username: row.username,
+      avatar: row.avatar,
+    },
+    guilds: JSON.parse(row.guilds_json),
+    guildsSyncedAt: Number(row.guilds_synced_at),
+  };
+}
+
+export async function deleteSession(sessionHash) {
+  await execute("DELETE FROM dashboard_sessions WHERE session_hash = ?", [sessionHash]);
+}
+
+export async function hasBotJoinedGuild(guildId) {
+  return Boolean(await selectOne("SELECT 1 FROM bot_guilds WHERE guild_id = ?", [guildId]));
+}
+
+export async function getBotGuilds() {
+  return selectMany("SELECT guild_id, name, icon FROM bot_guilds ORDER BY LOWER(name)");
+}
+
+export async function replaceBotGuilds(guilds) {
+  await withTransaction(async (connection) => {
+    await execute("DELETE FROM bot_guilds", [], connection);
+    for (const guild of guilds) {
+      await execute(
+        "INSERT INTO bot_guilds (guild_id, name, icon) VALUES (?, ?, ?)",
+        [guild.id, guild.name, guild.icon ?? null],
+        connection,
+      );
+    }
+  });
+}
+
+export async function recordBotHeartbeat(guildCount, checkedAt = Date.now()) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO bot_heartbeat (id, last_seen_at, guild_count)
+      VALUES (1, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        last_seen_at = VALUES(last_seen_at),
+        guild_count = VALUES(guild_count)
+    `, [checkedAt, guildCount]);
+    return;
+  }
+  await execute(`
+    INSERT INTO bot_heartbeat (id, last_seen_at, guild_count)
+    VALUES (1, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      last_seen_at = excluded.last_seen_at,
+      guild_count = excluded.guild_count
+  `, [checkedAt, guildCount]);
+}
+
+export async function getBotHeartbeat() {
+  return await selectOne(
+    "SELECT last_seen_at AS lastSeenAt, guild_count AS guildCount FROM bot_heartbeat WHERE id = 1",
+  );
+}
+
+export async function recordStatusChecks(checks) {
+  await withTransaction(async (connection) => {
+    for (const check of checks) {
+      const previous = await selectOne(`
+        SELECT is_up FROM status_checks
+        WHERE service_id = ? ORDER BY checked_at DESC LIMIT 1
+      `, [check.serviceId], connection);
+      const insert = await execute(
+        mysqlPool
+          ? `INSERT IGNORE INTO status_checks (service_id, checked_at, is_up, latency_ms) VALUES (?, ?, ?, ?)`
+          : `INSERT OR IGNORE INTO status_checks (service_id, checked_at, is_up, latency_ms) VALUES (?, ?, ?, ?)`,
+        [check.serviceId, check.checkedAt, Number(check.up), check.latencyMs],
+        connection,
+      );
+      const inserted = mysqlPool ? insert.affectedRows > 0 : insert.changes > 0;
+      if (!inserted) continue;
+
+      const incident = await selectOne(`
+        SELECT id FROM status_incidents
+        WHERE service_id = ? AND resolved_at IS NULL
+        ORDER BY started_at DESC LIMIT 1
+      `, [check.serviceId], connection);
+      if (!check.up && !incident) {
+        await execute(
+          "INSERT INTO status_incidents (service_id, started_at) VALUES (?, ?)",
+          [check.serviceId, check.checkedAt],
+          connection,
+        );
+      } else if (check.up && incident) {
+        await execute(
+          "UPDATE status_incidents SET resolved_at = ? WHERE id = ?",
+          [check.checkedAt, incident.id],
+          connection,
+        );
+      } else if (previous && Boolean(previous.is_up) !== check.up && !check.up) {
+        await execute(
+          "INSERT INTO status_incidents (service_id, started_at) VALUES (?, ?)",
+          [check.serviceId, check.checkedAt],
+          connection,
+        );
+      }
+    }
+    await execute(
+      "DELETE FROM status_checks WHERE checked_at < ?",
+      [Date.now() - 90 * 24 * 60 * 60 * 1000],
+      connection,
+    );
+  });
+}
+
+export async function getStatusSnapshot({
+  now = Date.now(),
+  periodMs = 30 * 24 * 60 * 60 * 1000,
+  staleMs = 3 * 60 * 1000,
+} = {}) {
+  const services = await Promise.all(statusServices.map(async (service) => {
+    const checks = await selectMany(`
+      SELECT checked_at AS checkedAt, is_up AS isUp, latency_ms AS latencyMs
+      FROM status_checks
+      WHERE service_id = ? AND checked_at >= ?
+      ORDER BY checked_at DESC
+    `, [service.id, now - periodMs]);
+    const latest = checks[0] ?? null;
+    const upCount = checks.reduce((count, check) => count + Number(Boolean(check.isUp)), 0);
+    const missingRecentSamples = latest
+      ? Math.min(30, Math.max(0, Math.floor((now - Number(latest.checkedAt)) / statusMonitorIntervalMs)))
+      : 30;
+    const availableHistorySlots = 30 - missingRecentSamples;
+    const recentChecks = checks.slice(0, availableHistorySlots).reverse();
+    const history = Array(30).fill(null);
+    const historyStart = availableHistorySlots - recentChecks.length;
+    recentChecks.forEach((check, index) => {
+      history[historyStart + index] = Boolean(check.isUp);
+    });
+
+    return {
+      ...service,
+      status: !latest || now - Number(latest.checkedAt) > staleMs
+        ? "unknown"
+        : Boolean(latest.isUp)
+          ? "operational"
+          : "outage",
+      availability: checks.length ? (upCount / checks.length) * 100 : null,
+      sampleCount: checks.length,
+      checkedAt: latest ? Number(latest.checkedAt) : null,
+      latencyMs: latest ? Number(latest.latencyMs) : null,
+      history,
+    };
+  }));
+  const incidents = await selectMany(`
+    SELECT id, service_id AS serviceId, started_at AS startedAt, resolved_at AS resolvedAt
+    FROM status_incidents
+    ORDER BY started_at DESC
+    LIMIT 10
+  `);
+
+  return {
+    checkedAt: now,
+    status: services.every((service) => service.status === "operational")
+      ? "operational"
+      : services.some((service) => service.status === "outage")
+        ? "outage"
+        : "unknown",
+    services,
+    incidents: incidents.map((incident) => ({
+      ...incident,
+      id: Number(incident.id),
+      startedAt: Number(incident.startedAt),
+      resolvedAt: incident.resolvedAt === null ? null : Number(incident.resolvedAt),
+    })),
+  };
+}
+
+export async function storeWarning({ guildId, userId, moderatorId, reason }) {
+  await execute(
+    "INSERT INTO warnings (guild_id, user_id, moderator_id, reason) VALUES (?, ?, ?, ?)",
+    [guildId, userId, moderatorId, reason],
+  );
+}
+
+export async function getWarnings(guildId, userId) {
+  const warnings = await selectMany(`
+    SELECT moderator_id AS moderatorId, reason, created_at AS createdAt
+    FROM warnings
+    WHERE guild_id = ? AND user_id = ?
+    ORDER BY id DESC
+    LIMIT 5
+  `, [guildId, userId]);
+  return warnings;
+}
+
+export async function getUserPreferences(userId) {
+  const row = await selectOne("SELECT * FROM user_preferences WHERE user_id = ?", [userId]);
+
+  if (!row) {
+    return {
+      language: "de",
+      theme: "dark",
+      background_color: "#101116",
+      surface_color: "#191a22",
+      accent_color: "#a68aff",
+    };
+  }
+
+  return {
+    language: row.language,
+    theme: row.theme,
+    background_color: row.background_color,
+    surface_color: row.surface_color,
+    accent_color: row.accent_color,
+  };
+}
+
+export async function saveUserPreferences(userId, preferences) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO user_preferences (
+        user_id, language, theme, background_color, surface_color, accent_color
+      ) VALUES (?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        language = VALUES(language),
+        theme = VALUES(theme),
+        background_color = VALUES(background_color),
+        surface_color = VALUES(surface_color),
+        accent_color = VALUES(accent_color)
+    `, [
+      userId,
+      preferences.language,
+      preferences.theme,
+      preferences.background_color,
+      preferences.surface_color,
+      preferences.accent_color,
+    ]);
+    return;
+  }
+  await execute(`
+    INSERT INTO user_preferences (
+      user_id, language, theme, background_color, surface_color, accent_color, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id) DO UPDATE SET
+      language = excluded.language,
+      theme = excluded.theme,
+      background_color = excluded.background_color,
+      surface_color = excluded.surface_color,
+      accent_color = excluded.accent_color,
+      updated_at = CURRENT_TIMESTAMP
+  `, [
+    userId,
+    preferences.language,
+    preferences.theme,
+    preferences.background_color,
+    preferences.surface_color,
+    preferences.accent_color,
+  ]);
+}
+
+export async function getUserConnections(userId) {
+  return selectMany(`
+    SELECT provider, external_id, display_name, avatar_url, connected_at
+    FROM user_connections
+    WHERE user_id = ?
+    ORDER BY provider
+  `, [userId]);
+}
+
+export async function saveUserConnection(userId, provider, connection) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO user_connections (user_id, provider, external_id, display_name, avatar_url)
+      VALUES (?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        external_id = VALUES(external_id),
+        display_name = VALUES(display_name),
+        avatar_url = VALUES(avatar_url),
+        connected_at = CURRENT_TIMESTAMP
+    `, [userId, provider, connection.externalId, connection.displayName, connection.avatarUrl]);
+    return;
+  }
+  await execute(`
+    INSERT INTO user_connections (user_id, provider, external_id, display_name, avatar_url)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, provider) DO UPDATE SET
+      external_id = excluded.external_id,
+      display_name = excluded.display_name,
+      avatar_url = excluded.avatar_url,
+      connected_at = CURRENT_TIMESTAMP
+  `, [userId, provider, connection.externalId, connection.displayName, connection.avatarUrl]);
+}
+
+export async function deleteUserConnection(userId, provider) {
+  await execute("DELETE FROM user_connections WHERE user_id = ? AND provider = ?", [userId, provider]);
+}
+
+export async function getSocialLinks(userId) {
+  return selectMany(
+    "SELECT id, label, url FROM user_social_links WHERE user_id = ? ORDER BY id",
+    [userId],
+  );
+}
+
+export async function replaceSocialLinks(userId, links) {
+  await withTransaction(async (connection) => {
+    await execute("DELETE FROM user_social_links WHERE user_id = ?", [userId], connection);
+    for (const link of links) {
+      await execute(
+        "INSERT INTO user_social_links (user_id, label, url) VALUES (?, ?, ?)",
+        [userId, link.label, link.url],
+        connection,
+      );
+    }
+  });
+}
+
+export async function createUserNotification(userId, title, message) {
+  await execute(
+    "INSERT INTO user_notifications (user_id, title, message) VALUES (?, ?, ?)",
+    [userId, title, message],
+  );
+}
+
+export async function getUserNotifications(userId) {
+  return selectMany(`
+    SELECT id, title, message, created_at AS createdAt, read_at AS readAt
+    FROM user_notifications
+    WHERE user_id = ?
+    ORDER BY id DESC
+    LIMIT 50
+  `, [userId]);
+}
+
+export async function getUnreadNotificationCount(userId) {
+  const row = await selectOne(
+    "SELECT COUNT(*) AS count FROM user_notifications WHERE user_id = ? AND read_at IS NULL",
+    [userId],
+  );
+  return Number(row.count);
+}
+
+export async function markUserNotificationsRead(userId) {
+  await execute(`
+    UPDATE user_notifications
+    SET read_at = CURRENT_TIMESTAMP
+    WHERE user_id = ? AND read_at IS NULL
+  `, [userId]);
+}

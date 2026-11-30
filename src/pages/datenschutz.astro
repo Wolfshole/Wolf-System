@@ -1,0 +1,259 @@
+---
+import LegalLayout from "../components/LegalLayout.astro";
+---
+
+<LegalLayout title="Datenschutzerklärung">
+  <div class="notice">
+    Diese Erklärung beschreibt die derzeit im Projekt vorhandenen Funktionen.
+    Vor dem Produktivbetrieb müssen die hervorgehobenen Angaben zu Infynix,
+    Serverstandorten, Protokollaufbewahrung und gegebenenfalls eingesetzten
+    Unterauftragsverarbeitern anhand der tatsächlichen Verträge geprüft und
+    vervollständigt werden.
+  </div>
+
+  <section>
+    <h2>1. Verantwortlicher</h2>
+    <p>
+      Verantwortlich für die Verarbeitung personenbezogener Daten im
+      Zusammenhang mit der Wolf-Website und dem Dashboard ist:
+    </p>
+    <p>
+      Jeremy Malik Klampt<br />
+      <span class="placeholder">BITTE ERGÄNZEN: vollständige ladungsfähige Anschrift, Straße, Hausnummer, Postleitzahl und Ort in Deutschland</span><br />
+      E-Mail: <a href="mailto:jeremyklampt@gmail.com">jeremyklampt@gmail.com</a>
+    </p>
+  </section>
+
+  <section>
+    <h2>2. Website-Aufruf und Hosting</h2>
+    <p>
+      Beim Aufruf der Website müssen technisch notwendige Verbindungsdaten
+      verarbeitet werden. Dazu können insbesondere IP-Adresse, Zeitpunkt,
+      angefragte Adresse, Referrer, Browser-/Geräteinformationen und
+      HTTP-Status gehören. Diese Daten werden für die Auslieferung, Stabilität
+      und Sicherheit des Dienstes benötigt.
+    </p>
+    <p>
+      Die serverseitige Website, das Dashboard und die API sollen über Netlify
+      unter <code>https://w0lf-system.netlify.app</code> bereitgestellt
+      werden. Netlify verarbeitet dabei technische Verbindungs- und
+      Anfragedaten, die für Auslieferung, Stabilität und Sicherheit erforderlich
+      sind. Die dauerhafte Anwendungsdatenbank soll über eine
+      MySQL-/MariaDB-kompatible Verbindung bei Infynix in Deutschland liegen.
+      Die genaue Datenbankvariante ist vor dem Produktivbetrieb zu bestätigen.
+    </p>
+    <p>
+      Die konkrete juristische Gesellschaft und Vertragsadresse von Netlify
+      und Infynix, die Ausführungsregionen der Netlify-Funktionen, etwaige
+      Unterauftragnehmer, Protokoll-Aufbewahrungsfristen sowie die
+      Auftragsverarbeitungsregelungen sind anhand der tatsächlichen Verträge
+      und Einstellungen zu bestätigen.
+      <span class="placeholder">BITTE ERGÄNZEN: genaue Firma/Anschrift von Infynix sowie bestätigte Anbieter-, Regions- und Protokollangaben</span>
+    </p>
+    <p>
+      Rechtsgrundlage für den Betrieb und die Sicherheit ist, soweit
+      einschlägig, Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem
+      sicheren und funktionsfähigen Onlineangebot); für angeforderte
+      Kontofunktionen kommt Art. 6 Abs. 1 lit. b DSGVO in Betracht. Die
+      Protokollaufbewahrung richtet sich nach der tatsächlichen Konfiguration
+      des Hosters und den Sicherheitsanforderungen.
+    </p>
+  </section>
+
+  <section>
+    <h2>3. Discord-Anmeldung und Serverauswahl</h2>
+    <p>
+      Für die Anmeldung wird Discord OAuth verwendet. Dabei werden nach
+      Zustimmung an Discord die Berechtigungen <code>identify</code> und
+      <code>guilds</code> angefragt. Wolf erhält die Discord-Nutzerkennung,
+      den Benutzernamen und gegebenenfalls den Avatar sowie die Server, auf
+      denen das Konto Serverinhaber ist oder über die Berechtigung
+      „Server verwalten“ bzw. „Administrator“ verfügt. Für diese Server werden
+      Kennung, Name, Icon und die für die Berechtigungsprüfung erforderlichen
+      Angaben verarbeitet.
+    </p>
+    <p>
+      Die Daten werden benötigt, um das Dashboard bereitzustellen und zu
+      bestimmen, welche Serververwaltung für das angemeldete Konto angezeigt
+      werden darf. Die Serverliste wird während eines aktiven
+      Dashboard-Besuchs regelmäßig mit Discord abgeglichen.
+    </p>
+    <p>
+      Für eine aktive Dashboard-Sitzung werden Discord-Zugriffstokens in der
+      Wolf-Datenbank verschlüsselt gespeichert, damit die Serverliste
+      aktualisiert werden kann. Die Verschlüsselung verwendet AES-256-GCM;
+      der Schlüssel wird aus dem Discord-Client-Secret abgeleitet. Die
+      Sitzung läuft nach einer Stunde ab. Beim Abmelden wird die zugehörige
+      Sitzung aus der Datenbank gelöscht. Abgelaufene Sitzungen und
+      OAuth-Zustände werden außerdem regelmäßig bereinigt; abgelaufene
+      Sitzungsdaten werden dabei spätestens innerhalb von 15 Minuten entfernt.
+    </p>
+    <p>
+      Discord verarbeitet die Autorisierung und die API-Anfragen als eigener
+      Anbieter. Es gelten zusätzlich die
+      <a href="https://discord.com/privacy" target="_blank" rel="noopener noreferrer">Datenschutzhinweise von Discord</a>.
+    </p>
+  </section>
+
+  <section>
+    <h2>4. Funktionen des Bots und Daten auf Discord-Servern</h2>
+    <p>
+      Für serverbezogene Funktionen verarbeitet Wolf insbesondere
+      Serverkennungen, Kanalkennungen, Konfigurationen für Begrüßungs- und
+      Abschiedsnachrichten sowie gegebenenfalls Moderationsdaten. Bei einer
+      Verwarnung werden Serverkennung, Kennung der betroffenen Person,
+      Kennung des Moderators, Begründung und Erstellungszeitpunkt gespeichert.
+      Verwarnungen werden derzeit nicht automatisch nach einer festen Frist
+      gelöscht.
+    </p>
+    <p>
+      Wenn ein Serveradministrator das Logging-Modul aktiviert, kann Wolf
+      Beitritte und Austritte sowie gelöschte oder bearbeitete Nachrichten
+      einschließlich des Nachrichteninhalts, des Verfassers und des Kanals
+      in den vom Serveradministrator ausgewählten Discord-Logging-Kanal
+      senden. Diese Ereignisprotokolle werden von Wolf nicht zusätzlich in
+      der Wolf-Datenbank archiviert; ihre Aufbewahrung im Discord-Kanal richtet
+      sich nach den Einstellungen und Löschungen auf dem betreffenden Server.
+    </p>
+    <p>
+      Serverinhaber und Administratoren entscheiden über Aktivierung,
+      Zweck und Zielkanal des Loggings. Sie müssen die betroffenen Mitglieder
+      über die Verarbeitung informieren, eine geeignete Rechtsgrundlage
+      sicherstellen, Zugriffe auf Logging-Kanäle beschränken und angemessene
+      Löschfristen festlegen. Je nach konkretem Einsatz kann außerdem eine
+      Vereinbarung zur Auftragsverarbeitung erforderlich sein; diese Erklärung
+      ersetzt keine solche Vereinbarung.
+    </p>
+    <p>
+      Servereinstellungen, Verwarnungen und Profilangaben haben derzeit keine
+      automatische Ablaufzeit. Servereinstellungen können auch nach Entfernen
+      des Bots bestehen bleiben. Sie werden bei Änderung/Löschung oder nach
+      einem berechtigten Löschersuchen entfernt, soweit keine gesetzlichen
+      Aufbewahrungspflichten entgegenstehen. Für Auskunfts- oder Löschanfragen
+      kann die oben genannte Kontaktadresse verwendet werden.
+    </p>
+  </section>
+
+  <section>
+    <h2>5. Optionale Profilverbindungen</h2>
+    <p>
+      Im Dashboard können Nutzer optional YouTube-/Google- und Twitch-Konten
+      verknüpfen. Dazu werden die jeweiligen Anbieter zur Anmeldung und
+      Profilabfrage aufgerufen. Gespeichert werden die externe Kennung, der
+      angezeigte Profil- oder Kanalname sowie gegebenenfalls die Avatar-URL.
+      Zugriffstokens dieser Anbieter werden von Wolf nicht dauerhaft
+      gespeichert. Die Verbindung kann im Dashboard getrennt werden.
+    </p>
+    <p>
+      Für YouTube/Google gelten die
+      <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Datenschutzhinweise von Google</a>,
+      für Twitch die
+      <a href="https://www.twitch.tv/p/de-de/legal/privacy-notice/" target="_blank" rel="noopener noreferrer">Datenschutzhinweise von Twitch</a>.
+      Die Anbieter können Daten nach ihren eigenen Datenschutzbestimmungen
+      auch außerhalb des Europäischen Wirtschaftsraums verarbeiten.
+    </p>
+  </section>
+
+  <section>
+    <h2>6. Profil, Einstellungen und Benachrichtigungen</h2>
+    <p>
+      Sprache, Design-Einstellungen, freiwillig hinterlegte Social-Media-Links,
+      verbundene Profile und Dashboard-Benachrichtigungen werden gespeichert,
+      um die gewählten Funktionen bereitzustellen. Social-Media-Links werden
+      erst dann an Dritte übertragen, wenn du sie selbst öffnest. Die
+      Speicherung erfolgt bis zur Änderung oder Löschung der Angaben bzw. bis
+      zur Bearbeitung eines Löschersuchens.
+    </p>
+  </section>
+
+  <section>
+    <h2>7. Cookies und externe Inhalte</h2>
+    <p>
+      Wolf verwendet keine Werbe- oder Analyse-Cookies. Für Anmeldung und
+      OAuth-Schutz werden technisch notwendige Cookies gesetzt: ein
+      HttpOnly-/SameSite-Sitzungscookie mit einer Laufzeit von einer Stunde
+      sowie zeitlich begrenzte OAuth-Sicherheitscookies. In der
+      Produktionsumgebung werden Cookies zusätzlich als Secure markiert.
+      Diese Cookies sind für die ausdrücklich angeforderten Funktionen
+      erforderlich.
+    </p>
+    <p>
+      Profil- und Serverbilder können direkt von Discords CDN geladen werden.
+      Beim Laden solcher Bilder erhält Discord technische Verbindungsdaten,
+      insbesondere die IP-Adresse des aufrufenden Geräts. Du kannst das Laden
+      externer Bilder durch Einstellungen deines Browsers blockieren.
+    </p>
+  </section>
+
+  <section>
+    <h2>8. Statusmonitor</h2>
+    <p>
+      Der optionale Statusmonitor speichert Zeitpunkte, Erreichbarkeit und
+      Antwortzeiten der Website, des Dashboards und des Bots. Die Messdaten
+      enthalten nach der vorhandenen Implementierung keine Nachrichteninhalte
+      oder Discord-Profilinformationen. Messungen werden bis zu 90 Tage
+      gespeichert; ältere Messungen werden automatisch entfernt. Ein
+      getrennt betriebener Monitor puffert Messwerte vorübergehend lokal.
+    </p>
+  </section>
+
+  <section>
+    <h2>9. Empfänger und Drittlandübermittlungen</h2>
+    <p>
+      Empfänger können Netlify (Websiteauslieferung), Infynix
+      (Datenbankhosting), Discord sowie – nur bei einer freiwilligen
+      Profilverknüpfung – Google/YouTube und Twitch sein. Beim Laden von
+      Discord-Bildern erhält Discord außerdem technische Verbindungsdaten.
+      Die genannten Plattformen können Daten nach ihren eigenen Bedingungen
+      und, abhängig von der jeweiligen Verarbeitung, außerhalb des
+      Europäischen Wirtschaftsraums verarbeiten. Bitte prüfe vor
+      Veröffentlichung die aktuellen Verträge, Regionen und
+      Drittlandtransfer-Regelungen der eingesetzten Anbieter.
+    </p>
+    <p>
+      Weitere Informationen:
+      <a href="https://www.netlify.com/privacy/" target="_blank" rel="noopener noreferrer">Datenschutzhinweise von Netlify</a>.
+    </p>
+  </section>
+
+  <section>
+    <h2>10. Deine Rechte</h2>
+    <p>
+      Im Rahmen der gesetzlichen Voraussetzungen hast du das Recht auf
+      Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung,
+      Datenübertragbarkeit und Widerspruch gegen Verarbeitungen auf Grundlage
+      berechtigter Interessen. Eine erteilte Einwilligung kannst du mit
+      Wirkung für die Zukunft widerrufen. Außerdem kannst du dich bei einer
+      Datenschutzaufsichtsbehörde beschweren, insbesondere in dem
+      Mitgliedstaat deines gewöhnlichen Aufenthalts, deines Arbeitsplatzes
+      oder des Orts des mutmaßlichen Verstoßes.
+    </p>
+    <p>
+      Für Anfragen an den Verantwortlichen schreibe an
+      <a href="mailto:jeremyklampt@gmail.com">jeremyklampt@gmail.com</a>.
+      Bitte beschreibe dein Anliegen und die betroffene Funktion. Zur
+      Bearbeitung kann ein angemessener Nachweis der Kontoinhaberschaft
+      erforderlich sein.
+    </p>
+  </section>
+
+  <section>
+    <h2>11. Automatisierte Entscheidungen</h2>
+    <p>
+      Wolf erstellt nach der derzeitigen Implementierung keine
+      Profiling-Auswertungen und trifft keine automatisierten Entscheidungen
+      mit rechtlicher oder ähnlich erheblicher Wirkung im Sinne von Art. 22
+      DSGVO. Moderationsaktionen werden durch berechtigte Servermitglieder
+      ausgelöst.
+    </p>
+  </section>
+
+  <section>
+    <h2>12. Aktualisierungen</h2>
+    <p>
+      Diese Datenschutzerklärung wird angepasst, wenn sich Funktionen,
+      Anbieter oder Datenverarbeitungen ändern. Maßgeblich ist die jeweils
+      auf dieser Seite angegebene Fassung.
+    </p>
+  </section>
+</LegalLayout>

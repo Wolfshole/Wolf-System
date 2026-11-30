@@ -1,0 +1,186 @@
+---
+import DashboardLayout from "../../components/DashboardLayout.astro";
+import { translator } from "../../lib/i18n.mjs";
+import { readDashboardSession } from "../../lib/server/auth.mjs";
+import {
+  getBotGuilds,
+  getUnreadNotificationCount,
+  getUserPreferences,
+} from "../../lib/server/db.mjs";
+
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+
+const preferences = await getUserPreferences(session.user.id);
+const t = translator(preferences.language);
+const notificationCount = await getUnreadNotificationCount(session.user.id);
+const botGuilds = await getBotGuilds();
+const botGuildIds = botGuilds.map((guild) => guild.guild_id);
+const inviteComplete = Astro.url.searchParams.get("invite") === "pending";
+---
+
+<DashboardLayout
+  user={session.user}
+  preferences={preferences}
+  notificationCount={notificationCount}
+  title={t("dashboard")}
+>
+  <div class="page-heading">
+    <div class="eyebrow">{t("controlCenter")}</div>
+    <h1>{preferences.language === "en" ? "Your dashboard." : "Dein Dashboard."}</h1>
+    <p>{t("chooseServer")}</p>
+  </div>
+
+  {inviteComplete ? (
+    <div class="notice"><span>✓</span> {preferences.language === "en" ? "Discord completed the invite. The server list updates when the bot syncs again." : "Discord hat den Einladevorgang abgeschlossen. Die Serverliste aktualisiert sich beim nächsten Bot-Sync."}</div>
+  ) : null}
+
+  {session.guilds.length ? (
+    <div class="guild-grid" data-guild-list>
+      {session.guilds.map((guild) => {
+        const installed = botGuildIds.includes(guild.id);
+        const icon = guild.icon
+          ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=128`
+          : null;
+        return (
+          <article class="guild-card" data-guild-card data-guild-id={guild.id}>
+            <div class="guild-heading">
+              <span class="guild-icon">{icon ? <img src={icon} alt="" /> : guild.name.slice(0, 1)}</span>
+              <span
+                class:list={["status", { installed }]}
+                data-status
+                data-active-label={t("wolfActive")}
+                data-missing-label={t("botMissing")}
+              >{installed ? t("wolfActive") : t("botMissing")}</span>
+            </div>
+            <h2>{guild.name}</h2>
+            <p>{guild.owner ? t("serverOwner") : t("serverAdmin")}</p>
+            <a
+              class="card-action"
+              href={installed ? `/dashboard/${guild.id}/uebersicht` : `/api/bot/invite?guild_id=${guild.id}`}
+              data-action
+              data-dashboard-url={`/dashboard/${guild.id}/uebersicht`}
+              data-invite-url={`/api/bot/invite?guild_id=${guild.id}`}
+              data-dashboard-label={t("openDashboard")}
+              data-invite-label={t("inviteBot")}
+            >
+              <span data-action-label>{installed ? t("openDashboard") : t("inviteBot")}</span>
+              <span data-action-icon aria-hidden="true">{installed ? "→" : "↗"}</span>
+            </a>
+          </article>
+        );
+      })}
+    </div>
+  ) : (
+    <div class="empty-state">
+      <span class="empty-icon">⌂</span>
+      <h2>{t("noServers")}</h2>
+      <p>{t("noServerPermission")}</p>
+      <a class="card-action" href="/api/auth/login">{preferences.language === "en" ? "Sign in with Discord again" : "Mit Discord erneut anmelden"} <span>↗</span></a>
+    </div>
+  )}
+
+  <a class="status-shortcut" href="/status">
+    <span class="status-shortcut-icon" aria-hidden="true"><i></i></span>
+    <span>
+      <strong>{preferences.language === "en" ? "System status" : "Systemstatus"}</strong>
+      <small>{preferences.language === "en" ? "Website, dashboard, and bot availability" : "Erreichbarkeit von Website, Dashboard und Bot"}</small>
+    </span>
+    <span class="status-shortcut-arrow" aria-hidden="true">→</span>
+  </a>
+</DashboardLayout>
+
+  <style>
+    .page-heading { margin: 26px 0 32px; }
+    .eyebrow { color: #a891f4; font-size: 9px; font-weight: 750; letter-spacing: .17em; }
+    h1 { margin: 12px 0 6px; font-size: clamp(30px, 5vw, 43px); letter-spacing: -.055em; }
+    .page-heading p, .guild-card p, .empty-state p { color: #92919d; font-size: 12px; }
+    .guild-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+    .guild-card { min-height: 190px; padding: 18px; border: 1px solid #292a33; border-radius: 12px; background: linear-gradient(145deg, #191a22, #15161c); }
+    .guild-heading { display: flex; align-items: center; justify-content: space-between; }
+    .guild-icon, .empty-icon { width: 42px; height: 42px; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #302844; color: #cfbfff; font-size: 17px; font-weight: 750; }
+    .guild-icon img { width: 100%; height: 100%; object-fit: cover; }
+    .status { padding: 5px 7px; border-radius: 5px; color: #e8ba81; background: #30271f; font-size: 8px; font-weight: 750; letter-spacing: .08em; }
+    .status.installed { color: #81d8aa; background: #1d3028; }
+    .guild-card h2 { overflow: hidden; margin: 14px 0 2px; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+    .guild-card p { margin: 0; font-size: 10px; }
+    .card-action { display: flex; align-items: center; justify-content: space-between; margin-top: 17px; padding-top: 12px; border-top: 1px solid #2a2a33; color: #c1adff; font-size: 11px; font-weight: 680; }
+    .card-action > span:last-child { font-size: 16px; }
+    .empty-state { max-width: 500px; padding: 35px; border: 1px solid #292a33; border-radius: 12px; background: #17181f; }
+    .empty-icon { margin-bottom: 17px; }
+    .empty-state h2 { font-size: 17px; }
+    .empty-state p { line-height: 1.7; }
+    .status-shortcut { display: flex; align-items: center; gap: 12px; max-width: 430px; margin-top: 25px; padding: 13px 15px; border: 1px solid #292a33; border-radius: 9px; background: #17181f; transition: border-color 140ms ease, background 140ms ease; }
+    .status-shortcut:hover { border-color: #514673; background: #1b1b24; }
+    .status-shortcut-icon { width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; border: 1px solid #31533f; border-radius: 8px; background: #1c2a22; }
+    .status-shortcut-icon i { width: 7px; height: 7px; border-radius: 50%; background: #68d6a0; box-shadow: 0 0 8px #398b65; }
+    .status-shortcut strong, .status-shortcut small { display: block; }
+    .status-shortcut strong { font-size: 11px; }
+    .status-shortcut small { margin-top: 2px; color: #85838f; font-size: 9px; }
+    .status-shortcut-arrow { margin-left: auto; color: #a995ed; font-size: 15px; }
+    .notice { margin: -13px 0 24px; padding: 12px 14px; border: 1px solid #3b654d; border-radius: 8px; background: #1c2a22; color: #b7e5c7; font-size: 11px; }
+    .notice span { margin-right: 7px; }
+  </style>
+
+  <script>
+    const refreshManageableServers = async () => {
+      try {
+        const response = await fetch("/api/dashboard/manageable-guilds", {
+          cache: "no-store",
+        });
+        if (response.status === 401 || response.status === 409) {
+          window.location.assign("/api/auth/login");
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(`Discord-Serverliste konnte nicht aktualisiert werden (${response.status}).`);
+        }
+        const { changed } = await response.json();
+        if (changed) window.location.reload();
+      } catch (error) {
+        console.error("[Dashboard] Discord-Serverliste konnte nicht synchronisiert werden:", error);
+      }
+    };
+
+    void refreshManageableServers();
+    window.setInterval(refreshManageableServers, 60_000);
+
+    const guildList = document.querySelector("[data-guild-list]");
+    if (guildList) {
+      const refreshBotStatuses = async () => {
+        try {
+          const response = await fetch("/api/dashboard/bot-guilds", {
+            cache: "no-store",
+          });
+          if (!response.ok) {
+            throw new Error(`Server status request failed (${response.status}).`);
+          }
+          const { guildIds } = await response.json();
+          const installedGuilds = new Set(guildIds);
+
+          for (const card of guildList.querySelectorAll("[data-guild-card]")) {
+            const installed = installedGuilds.has(card.dataset.guildId);
+            const status = card.querySelector("[data-status]");
+            const action = card.querySelector("[data-action]");
+            status.classList.toggle("installed", installed);
+            status.textContent = installed
+              ? status.dataset.activeLabel
+              : status.dataset.missingLabel;
+            action.href = installed
+              ? action.dataset.dashboardUrl
+              : action.dataset.inviteUrl;
+            action.querySelector("[data-action-label]").textContent = installed
+              ? action.dataset.dashboardLabel
+              : action.dataset.inviteLabel;
+            action.querySelector("[data-action-icon]").textContent = installed
+              ? "→"
+              : "↗";
+          }
+        } catch (error) {
+          console.error("[Dashboard] Bot-Serverstatus konnte nicht aktualisiert werden:", error);
+        }
+      };
+
+      window.setInterval(refreshBotStatuses, 10000);
+    }
+  </script>

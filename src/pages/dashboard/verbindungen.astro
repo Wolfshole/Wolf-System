@@ -1,0 +1,154 @@
+---
+import DashboardLayout from "../../components/DashboardLayout.astro";
+import { translator } from "../../lib/i18n.mjs";
+import { providerIsConfigured } from "../../lib/connections.mjs";
+import { readDashboardSession } from "../../lib/server/auth.mjs";
+import {
+  getSocialLinks,
+  getUnreadNotificationCount,
+  getUserConnections,
+  getUserPreferences,
+} from "../../lib/server/db.mjs";
+
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const preferences = await getUserPreferences(session.user.id);
+const t = translator(preferences.language);
+const notificationCount = await getUnreadNotificationCount(session.user.id);
+const connections = await getUserConnections(session.user.id);
+const socialLinks = await getSocialLinks(session.user.id);
+const connectionMap = new Map(connections.map((connection) => [connection.provider, connection]));
+const googleConfigured = providerIsConfigured("youtube");
+const twitchConfigured = providerIsConfigured("twitch");
+const saved = Astro.url.searchParams.get("saved") === "1";
+const providers = [
+  { id: "youtube", title: t("youtube"), icon: "▶", configured: googleConfigured },
+  { id: "twitch", title: t("twitch"), icon: "▣", configured: twitchConfigured },
+];
+---
+
+<DashboardLayout
+  user={session.user}
+  preferences={preferences}
+  notificationCount={notificationCount}
+  title={t("connections")}
+>
+  <div class="page">
+    <div class="eyebrow">{t("profile")} · WOLF</div>
+    <h1>{t("connections")}</h1>
+    <p class="intro">{preferences.language === "en" ? "Manage the accounts and social profiles linked to your Wolf account." : "Verwalte Konten und Social-Media-Profile, die mit deinem Wolf-Konto verbunden sind."}</p>
+    {saved ? <div class="notice">✓ {preferences.language === "en" ? "Connection settings saved." : "Verbindungen gespeichert."}</div> : null}
+
+    <section class="connection-card">
+      <div class="service-icon discord-icon">◉</div>
+      <div class="service-info">
+        <h2>{t("discordAccount")}</h2>
+        <p>{t("connectDiscordDescription")}</p>
+      </div>
+      <span class="status connected">{t("connected")}</span>
+      <div class="account-row">
+        {session.user.avatar ? <img src={`https://cdn.discordapp.com/avatars/${session.user.id}/${session.user.avatar}.png?size=64`} alt="" /> : null}
+        <strong>{session.user.username}</strong><small>Discord</small>
+      </div>
+    </section>
+
+    {providers.map((provider) => {
+      const connection = connectionMap.get(provider.id);
+      return (
+        <section class="connection-card">
+          <div class:list={["service-icon", provider.id]}>{provider.icon}</div>
+          <div class="service-info">
+            <h2>{provider.title}</h2>
+            <p>{connection ? connection.display_name : preferences.language === "en" ? `Link your ${provider.title} account.` : `Verbinde dein ${provider.title}-Konto.`}</p>
+          </div>
+          {connection ? (
+            <>
+              <span class="status connected">{t("connected")}</span>
+              <div class="connected-account">
+                {connection.avatar_url ? <img src={connection.avatar_url} alt="" /> : null}
+                <strong>{connection.display_name}</strong>
+                <form action={`/api/dashboard/connections/${provider.id}`} method="POST">
+                  <button type="submit" class="quiet-button">{t("disconnect")}</button>
+                </form>
+              </div>
+            </>
+          ) : provider.configured ? (
+            <a class="action-button" href={`/api/connections/${provider.id}/start`}>{t("connect")} <span>↗</span></a>
+          ) : (
+            <span class="status pending">{t("notConnected")}</span>
+          )}
+          {!provider.configured && !connection ? <p class="setup-hint">{t("providerSetupNeeded")}</p> : null}
+        </section>
+      );
+    })}
+    <p class="privacy-note">{t("providerTokenNote")}</p>
+
+    <section class="social-card">
+      <div class="section-title">
+        <div><h2>{t("socialLinks")}</h2><p>{preferences.language === "en" ? "Add public profile links to your Wolf account." : "Füge öffentliche Profil-Links zu deinem Wolf-Konto hinzu."}</p></div>
+      </div>
+      {socialLinks.length ? (
+        <ul class="link-list">
+          {socialLinks.map((link) => <li><span>{link.label}</span><a href={link.url} target="_blank" rel="noopener noreferrer">{link.url} ↗</a></li>)}
+        </ul>
+      ) : <p class="empty-links">{t("noSocialLinks")}</p>}
+      <form class="link-form" action="/api/dashboard/social-links" method="POST">
+        {Array.from({ length: 5 }, (_, index) => {
+          const link = socialLinks[index];
+          return (
+            <div class="link-row">
+              <label>
+                <span>{t("displayName")}</span>
+                <input name="link_label" maxlength="40" value={link?.label || ""} placeholder={preferences.language === "en" ? "e.g. Instagram" : "z. B. Instagram"} />
+              </label>
+              <label>
+                <span>{t("profileUrl")}</span>
+                <input name="link_url" type="url" maxlength="500" value={link?.url || ""} placeholder="https://" />
+              </label>
+            </div>
+          );
+        })}
+        <div class="form-footer"><span>{preferences.language === "en" ? "Up to 5 profile links." : "Bis zu 5 Profil-Links."}</span><button type="submit">{t("save")}</button></div>
+      </form>
+    </section>
+  </div>
+</DashboardLayout>
+
+<style>
+  .page { max-width: 820px; margin: 15px auto 0; }
+  .eyebrow { color: #a892ef; font-size: 9px; font-weight: 750; letter-spacing: .16em; }
+  h1 { margin: 10px 0 6px; font-size: clamp(29px, 5vw, 40px); letter-spacing: -.05em; }
+  .intro, .service-info p, .section-title p { margin: 0; color: #92919e; font-size: 11px; line-height: 1.65; }
+  .intro { margin-bottom: 21px; font-size: 12px; }
+  .notice { margin-bottom: 13px; padding: 11px 13px; border: 1px solid #31563e; border-radius: 7px; color: #b8e4c4; background: #1b2a20; font-size: 10px; }
+  .connection-card, .social-card { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-bottom: 11px; padding: 16px; border: 1px solid #292a33; border-radius: 10px; background: linear-gradient(145deg, #191a22, #15161c); }
+  .service-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; color: #d3c4ff; background: #302541; font-size: 18px; font-weight: 800; }
+  .discord-icon { color: #bfc9ff; background: #272d49; }
+  .youtube { color: #ffb6b6; background: #422526; }
+  .twitch { color: #d6bdff; background: #34284c; }
+  .service-info h2, .section-title h2 { margin: 0 0 3px; font-size: 12px; }
+  .service-info p { font-size: 9px; }
+  .status { padding: 5px 7px; border-radius: 5px; font-size: 8px; font-weight: 730; white-space: nowrap; }
+  .status.connected { color: #81d8aa; background: #1d3028; }
+  .status.pending { color: #d8b27f; background: #30271f; }
+  .account-row, .connected-account { grid-column: 2 / -1; display: flex; align-items: center; gap: 8px; padding-top: 11px; border-top: 1px solid #2b2c35; color: #c5c2ce; font-size: 10px; }
+  .account-row img, .connected-account img { width: 23px; height: 23px; border-radius: 50%; }
+  .account-row small { color: #85838f; }
+  .connected-account form { margin-left: auto; }
+  .action-button, button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 34px; padding: 0 11px; border: 1px solid #765db8; border-radius: 6px; color: #f1ecff; background: #624ba0; cursor: pointer; font: inherit; font-size: 9px; font-weight: 700; white-space: nowrap; }
+  .quiet-button { min-height: 29px; border-color: #3a3943; color: #aaa7b3; background: transparent; }
+  .setup-hint { grid-column: 2 / -1; margin: 0; color: #d4ae7c; font-size: 9px; }
+  .privacy-note { margin: 4px 0 22px; color: #777682; font-size: 9px; }
+  .social-card { display: block; }
+  .section-title { margin-bottom: 13px; }
+  .empty-links { padding: 12px; border-radius: 6px; color: #85838f; background: #14151b; font-size: 10px; }
+  .link-list { margin: 0 0 14px; padding: 0; list-style: none; }
+  .link-list li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2b2c35; font-size: 10px; }
+  .link-list a { max-width: 65%; overflow: hidden; color: #b7a3f2; text-overflow: ellipsis; white-space: nowrap; }
+  .link-row { display: grid; grid-template-columns: minmax(100px, .7fr) minmax(180px, 1.3fr); gap: 10px; margin-top: 9px; }
+  .link-row label span { display: block; margin-bottom: 5px; color: #aaa7b4; font-size: 9px; }
+  .link-row input { width: 100%; min-height: 34px; padding: 0 9px; border: 1px solid #30313b; border-radius: 6px; color: #e5e3eb; background: #111218; font: inherit; font-size: 10px; }
+  .form-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-top: 12px; border-top: 1px solid #2b2c35; }
+  .form-footer span { color: #777682; font-size: 9px; }
+  @media (max-width: 560px) { .connection-card { grid-template-columns: 38px minmax(0, 1fr); } .connection-card > .status, .connection-card > .action-button { grid-column: 2; justify-self: start; } .setup-hint { grid-column: 2; } .link-row { grid-template-columns: 1fr; } .link-list li { flex-direction: column; } .link-list a { max-width: 100%; } }
+</style>
