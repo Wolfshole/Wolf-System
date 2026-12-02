@@ -66,8 +66,8 @@ Die Netlify-Funktionen brauchen eine dauerhafte Datenbank. Die bisherige lokale 
 
 | Variable | Wert |
 | --- | --- |
-| `DB_HOST` | `database.infynix.de` |
-| `DB_PORT` | `23806` |
+| `DB_HOST` | Hostname aus dem Infynix-Datenbank-Panel |
+| `DB_PORT` | Port aus dem Infynix-Datenbank-Panel |
 | `DB_NAME` | Datenbankname aus dem Infynix-Panel |
 | `DB_USER` | Datenbankbenutzer aus dem Infynix-Panel |
 | `DB_PASSWORD` | Datenbankpasswort aus dem Infynix-Panel |
