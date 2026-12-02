@@ -83,8 +83,8 @@ const inviteComplete = Astro.url.searchParams.get("invite") === "pending";
   <a class="status-shortcut" href="/status">
     <span class="status-shortcut-icon" aria-hidden="true"><i></i></span>
     <span>
-      <strong>{preferences.language === "en" ? "System status" : "Systemstatus"}</strong>
-      <small>{preferences.language === "en" ? "Website, dashboard, and bot availability" : "Erreichbarkeit von Website, Dashboard und Bot"}</small>
+      <strong>{preferences.language === "en" ? "Wolf status monitor" : "Wolf-Statusmonitor"}</strong>
+      <small>{preferences.language === "en" ? "Live status for Wolf services" : "Live-Status der Wolf-Dienste"}</small>
     </span>
     <span class="status-shortcut-arrow" aria-hidden="true">→</span>
   </a>

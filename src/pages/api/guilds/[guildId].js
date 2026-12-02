@@ -27,6 +27,9 @@ export async function GET({ request, params }) {
     leave_channel_id: settings.leave_channel_id,
     leave_message: settings.leave_message,
     log_channel_id: settings.log_channel_id,
+    report_channel_id: settings.report_channel_id,
+    moderation_roles: settings.moderation_roles,
+    moderation_settings: settings.moderation_settings,
     modules: settings.modules,
     tickets: {
       enabled: settings.modules.tickets !== false,

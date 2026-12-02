@@ -13,13 +13,15 @@ module.exports = {
       return;
     }
 
-    await sendGuildLog(member.guild, settings?.logChannelId, {
-      title: "Mitglied ausgetreten",
-      description: `**Mitglied:** ${member.user.tag} (${member.id})`,
-      color: 0xd16c75,
-    });
+    if (settings?.modules?.logging !== false) {
+      await sendGuildLog(member.guild, settings?.logChannelId, {
+        title: "Mitglied ausgetreten",
+        description: `**Mitglied:** ${member.user.tag} (${member.id})`,
+        color: 0xd16c75,
+      });
+    }
 
-    if (!settings?.leaveEnabled) return;
+    if (settings?.modules?.welcome === false) return;
     if (!settings.leaveChannel) {
       console.warn(`[Leave] Kein Kanal für Server ${member.guild.id} konfiguriert.`);
       return;

@@ -19,7 +19,9 @@ module.exports = {
           content: "Das Ticket konnte nicht verarbeitet werden. Bitte prüfe die Bot-Berechtigungen oder wende dich an den Serveradmin.",
           ephemeral: true,
         };
-        if (interaction.replied || interaction.deferred) {
+        if (interaction.deferred) {
+          await interaction.editReply({ content: errorReply.content });
+        } else if (interaction.replied) {
           await interaction.followUp(errorReply);
         } else {
           await interaction.reply(errorReply);
@@ -50,7 +52,9 @@ module.exports = {
         ephemeral: true,
       };
 
-      if (interaction.replied || interaction.deferred) {
+      if (interaction.deferred) {
+        await interaction.editReply({ content: errorReply.content });
+      } else if (interaction.replied) {
         await interaction.followUp(errorReply);
       } else {
         await interaction.reply(errorReply);

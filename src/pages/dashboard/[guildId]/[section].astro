@@ -1,6 +1,7 @@
 ---
 import DashboardLayout from "../../../components/DashboardLayout.astro";
 import CustomSelect from "../../../components/CustomSelect.astro";
+import ModuleStatusBanner from "../../../components/ModuleStatusBanner.astro";
 import {
   fetchBotGuildChannels,
   fetchBotRoles,
@@ -26,12 +27,32 @@ const notificationCount = await getUnreadNotificationCount(session.user.id);
 const { guildId, section } = Astro.params;
 const guild = session.guilds.find((entry) => entry.id === guildId);
 if (!guild) return Astro.redirect("/dashboard");
+if (section === "reports") return Astro.redirect(`/dashboard/${guildId}/moderation`);
 
 const botGuildIds = (await getBotGuilds()).map((entry) => entry.guild_id);
 const botIsInGuild = await hasBotJoinedGuild(guildId);
 const settings = await getGuildSettings(guildId);
 const ticketPanels = section === "ticket" ? await getGuildTicketPanels(guildId) : [];
 const ticketsEnabled = settings.modules.tickets !== false;
+const moduleKeys = {
+  willkommen: "welcome",
+  logging: "logging",
+  moderation: "moderation",
+  ticket: "tickets",
+};
+const moderationPermissionFields = [
+  { name: "mute", title: "mutePermissionTitle", description: "mutePermissionDescription" },
+  { name: "warn", title: "warnPermissionTitle", description: "warnPermissionDescription" },
+  { name: "kick", title: "kickPermissionTitle", description: "kickPermissionDescription" },
+  { name: "ban", title: "banPermissionTitle", description: "banPermissionDescription" },
+  { name: "modLogsView", title: "modLogsViewPermissionTitle", description: "modLogsViewPermissionDescription" },
+];
+const moderationRoleKeys = [
+  ...moderationPermissionFields.map(({ name }) => name),
+  "blacklist",
+];
+const moduleKey = moduleKeys[section];
+const moduleEnabled = moduleKey ? settings.modules[moduleKey] !== false : false;
 const sections = {
   uebersicht: "overview",
   willkommen: "welcome",
@@ -58,12 +79,44 @@ const title = t(titleKey);
 
 let channels = [];
 let channelError = "";
-if (botIsInGuild && (section === "willkommen" || section === "logging")) {
+if (botIsInGuild && ["willkommen", "logging", "moderation"].includes(section)) {
   try {
     channels = await fetchBotTextChannels(guildId);
   } catch (error) {
     console.error(`[Dashboard] Kanäle für Server ${guildId} konnten nicht geladen werden:`, error);
     channelError = t("noChannels");
+  }
+}
+
+let moderationRoleOptions = [];
+let moderationRoleError = "";
+let moderationRoleSelection = {};
+if (botIsInGuild && section === "moderation") {
+  try {
+    moderationRoleOptions = await fetchBotRoles(guildId);
+    const availableRoleIds = new Set(moderationRoleOptions.map((role) => role.id));
+    const savedModerationRoles = settings.moderation_roles || {};
+    const moderationRoleValues = {
+      ...savedModerationRoles,
+      ban: [...new Set([
+        ...(Array.isArray(savedModerationRoles.ban) ? savedModerationRoles.ban : []),
+        ...(Array.isArray(savedModerationRoles.banlist) ? savedModerationRoles.banlist : []),
+        ...(Array.isArray(savedModerationRoles.unban) ? savedModerationRoles.unban : []),
+      ])],
+      modLogsView: Array.isArray(savedModerationRoles.modLogsView)
+        ? savedModerationRoles.modLogsView
+        : (Array.isArray(savedModerationRoles.warnings) ? savedModerationRoles.warnings : []),
+    };
+    moderationRoleSelection = Object.fromEntries(
+      moderationRoleKeys.map((name) => [
+        name,
+        (Array.isArray(moderationRoleValues[name]) ? moderationRoleValues[name] : [])
+          .filter((roleId) => availableRoleIds.has(roleId)),
+      ]),
+    );
+  } catch (error) {
+    console.error(`[Dashboard] Rollen für Server ${guildId} konnten nicht geladen werden:`, error);
+    moderationRoleError = t("moderationRolesLoadFailed");
   }
 }
 
@@ -94,6 +147,7 @@ const ticketOptionsMessage = ticketOptionsError ||
   (ticketOptionsUnavailable ? t("ticketNoOptionsAvailable") : "");
 
 const saved = Astro.url.searchParams.get("saved") === "1";
+const moderationRolesSaved = Astro.url.searchParams.get("rolesSaved") === "1";
 const panelPublished = Astro.url.searchParams.get("panel") === "published";
 const ticketErrorKey = {
   botAuth: "ticketErrorBotAuth",
@@ -135,6 +189,7 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
       </section>
     ) : section === "willkommen" ? (
       <div class="settings-grid">
+        <ModuleStatusBanner guildId={guildId} moduleKey={moduleKey} enabled={moduleEnabled} t={t} />
         {saved ? <div class="saved-notice">✓ {t("settingsSaved")}</div> : null}
         {channelError ? <div class="error-notice">{channelError}</div> : null}
         <form class="settings-card" action={`/api/dashboard/${guildId}`} method="POST" data-autosave-form>
@@ -142,10 +197,7 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
             <span class="card-icon welcome-icon">✦</span>
             <div><h2>{t("welcomeMessage")}</h2><p>{t("welcomeDescription")}</p></div>
           </div>
-          <label class="toggle-row">
-            <span><strong>{t("enableWelcome")}</strong><small>{t("toggleDescriptionWelcome")}</small></span>
-            <input type="checkbox" name="welcome_enabled" checked={settings.welcome_enabled} />
-          </label>
+          <input type="hidden" name="welcome_enabled" value="on" />
           <label class="field-label" for="welcome-channel-select">{t("channel")}</label>
           <CustomSelect
             id="welcome-channel-select"
@@ -157,8 +209,6 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
             value={settings.welcome_channel_id || ""}
             placeholder={t("selectChannel")}
             emptyMessage={t("selectNoOptions")}
-            required={settings.welcome_enabled}
-            requiredBy="welcome_enabled"
           />
           <label class="field-label" for="welcome_message">{t("message")}</label>
           <textarea id="welcome_message" name="welcome_message" maxlength="1000" required>{settings.welcome_message}</textarea>
@@ -168,10 +218,7 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
             <span class="card-icon leave-icon">↗</span>
             <div><h2>{t("leaveMessage")}</h2><p>{t("leaveDescription")}</p></div>
           </div>
-          <label class="toggle-row">
-            <span><strong>{t("enableLeave")}</strong><small>{t("toggleDescriptionLeave")}</small></span>
-            <input type="checkbox" name="leave_enabled" checked={settings.leave_enabled} />
-          </label>
+          <input type="hidden" name="leave_enabled" value="on" />
           <label class="field-label" for="leave-channel-select">{t("channel")}</label>
           <CustomSelect
             id="leave-channel-select"
@@ -183,8 +230,6 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
             value={settings.leave_channel_id || ""}
             placeholder={t("selectChannel")}
             emptyMessage={t("selectNoOptions")}
-            required={settings.leave_enabled}
-            requiredBy="leave_enabled"
           />
           <label class="field-label" for="leave_message">{t("message")}</label>
           <textarea id="leave_message" name="leave_message" maxlength="1000" required>{settings.leave_message}</textarea>
@@ -212,6 +257,7 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
       </div>
     ) : section === "logging" ? (
       <div class="settings-grid">
+        <ModuleStatusBanner guildId={guildId} moduleKey={moduleKey} enabled={moduleEnabled} t={t} />
         {saved ? <div class="saved-notice">✓ {t("loggingSettingsSaved")}</div> : null}
         {channelError ? <div class="error-notice">{channelError}</div> : null}
         <form class="settings-card" action={`/api/dashboard/${guildId}`} method="POST" data-autosave-form>
@@ -264,31 +310,13 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
         data-ticket-api={`/api/dashboard/${guildId}`}
         data-ticket-options-unavailable={String(ticketOptionsUnavailable)}
         data-name-placeholder={t("ticketPanelNamePlaceholder")}
-        data-module-enabled={t("ticketModuleEnabled")}
-        data-module-disabled={t("ticketModuleDisabled")}
-        data-module-enabled-description={t("ticketModuleEnabledDescription")}
-        data-module-disabled-description={t("ticketModuleDisabledDescription")}
-        data-disable-label={t("ticketModuleDisable")}
-        data-enable-label={t("ticketModuleEnable")}
         data-edit-label={t("editTicketPanel")}
         data-panel-published={t("ticketPanelPublishedNotice")}
       >
         {saved || panelPublished ? <div class="saved-notice">✓ {t(panelPublished ? "ticketPanelPublishedNotice" : "ticketSavedNotice")}</div> : null}
         {ticketError ? <div class="error-notice">{ticketError}</div> : null}
         {ticketOptionsMessage ? <div class="error-notice">{ticketOptionsMessage}</div> : null}
-        <div class:list={["ticket-module-banner", { inactive: !ticketsEnabled }]} data-ticket-module-banner>
-          <span class="ticket-module-check" aria-hidden="true">{ticketsEnabled ? "✓" : "Ⅱ"}</span>
-          <div class="ticket-module-copy">
-            <strong data-ticket-module-label>{t(ticketsEnabled ? "ticketModuleEnabled" : "ticketModuleDisabled")}</strong>
-            <p data-ticket-module-description>{t(ticketsEnabled ? "ticketModuleEnabledDescription" : "ticketModuleDisabledDescription")}</p>
-          </div>
-          <button
-            type="button"
-            class="ticket-module-toggle"
-            data-ticket-module-toggle
-            data-enabled={String(ticketsEnabled)}
-          >{t(ticketsEnabled ? "ticketModuleDisable" : "ticketModuleEnable")}</button>
-        </div>
+        <ModuleStatusBanner guildId={guildId} moduleKey="tickets" enabled={ticketsEnabled} t={t} />
 
         <section class="ticket-panels-card">
           <header><h2>{t("ticketPanelsTitle")}</h2></header>
@@ -360,7 +388,14 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
               <span>{t("changesOnlyThisServer")}</span>
               <div class="ticket-actions">
                 <button type="button" class="secondary-button" data-save-ticket-panel disabled={ticketOptionsUnavailable}>{t("save")}</button>
-                <button type="button" class="primary-button" data-publish-ticket-panel disabled={ticketOptionsUnavailable || !ticketsEnabled}>{t("publishTicketPanel")} <span>→</span></button>
+                <button
+                  type="button"
+                  class="primary-button"
+                  data-publish-ticket-panel
+                  data-module-dependent="tickets"
+                  data-unavailable={String(ticketOptionsUnavailable)}
+                  disabled={ticketOptionsUnavailable || !ticketsEnabled}
+                >{t("publishTicketPanel")} <span>→</span></button>
               </div>
             </footer>
           </form>
@@ -403,14 +438,210 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
         </div>
       </section>
     ) : section === "moderation" ? (
-      <section class="module-card">
-        <div class="eyebrow">BEREITS IM BOT ENTHALTEN</div>
-        <h2>{t("commands")}</h2>
-        <p>{t("commandsDescription")}</p>
-        <div class="command-grid">
-          {["/warn", "/warnings", "/kick", "/ban", "/banlist", "/unban", "/mute", "/clear"].map((command) => <span>{command}</span>)}
-        </div>
-      </section>
+      <div class="module-page">
+        <ModuleStatusBanner guildId={guildId} moduleKey={moduleKey} enabled={moduleEnabled} t={t} />
+        {saved ? <div class="saved-notice">✓ {t("reportSettingsSaved")}</div> : null}
+        {moderationRolesSaved ? <div class="saved-notice">✓ {t("moderationRolesSaved")}</div> : null}
+        {channelError ? <div class="error-notice">{channelError}</div> : null}
+        {moderationRoleError ? <div class="error-notice">{moderationRoleError}</div> : null}
+        <section class="module-card">
+          <div class="eyebrow">BEREITS IM BOT ENTHALTEN</div>
+          <h2>{t("commands")}</h2>
+          <p>{t("commandsDescription")}</p>
+          <div class="command-grid">
+            {["/warn", "/warnings", "/kick", "/ban", "/banlist", "/unban", "/mute", "/clear", "/report"].map((command) => <span>{command}</span>)}
+          </div>
+        </section>
+        {!moderationRoleError ? (
+          <form class="settings-card" action={`/api/dashboard/${guildId}`} method="POST" data-autosave-form>
+            <input type="hidden" name="settings_section" value="moderation_roles" />
+            <h2 class="moderation-section-title">{t("moderationRolesTitle")}</h2>
+            <div class="moderation-permission-grid">
+              {moderationPermissionFields.map((field) => (
+                <div class="moderation-permission-field">
+                  <label class="field-label" for={`moderation-roles-${field.name}`}>{t(field.title)}</label>
+                  <p>{t(field.description)}</p>
+                  <CustomSelect
+                    id={`moderation-roles-${field.name}`}
+                    name={`moderation_roles_${field.name}`}
+                    options={moderationRoleOptions.map((role) => ({ value: role.id, label: `@${role.name}` }))}
+                    selectedValues={moderationRoleSelection[field.name] || []}
+                    placeholder={t("selectRoles")}
+                    emptyMessage={t("moderationNoRoles")}
+                    multiple
+                  />
+                </div>
+              ))}
+            </div>
+            <div class="moderation-general">
+              <h3>{t("moderationGeneralTitle")}</h3>
+              <div class="moderation-permission-field moderation-blacklist-field">
+                <label class="field-label" for="moderation-roles-blacklist">{t("moderationBlacklistTitle")}</label>
+                <p>{t("moderationBlacklistDescription")}</p>
+                <CustomSelect
+                  id="moderation-roles-blacklist"
+                  name="moderation_roles_blacklist"
+                  options={moderationRoleOptions.map((role) => ({ value: role.id, label: `@${role.name}` }))}
+                  selectedValues={moderationRoleSelection.blacklist || []}
+                  placeholder={t("selectRoles")}
+                  emptyMessage={t("moderationNoRoles")}
+                  multiple
+                />
+              </div>
+            </div>
+            <p class="hint">{t("moderationRoleFallbackDescription")}</p>
+            <p
+              class="autosave-status"
+              data-autosave-status
+              data-ready={t("autoSaveReady")}
+              data-saving={t("autoSaveSaving")}
+              data-saved={t("autoSaveSaved")}
+              data-failed={t("autoSaveFailed")}
+              data-incomplete={t("autoSaveIncomplete")}
+              role="status"
+              aria-live="polite"
+            >{t("autoSaveReady")}</p>
+            <div class="form-actions"><span>{t("changesOnlyThisServer")}</span></div>
+          </form>
+        ) : null}
+        <form class="settings-card" action={`/api/dashboard/${guildId}`} method="POST" data-autosave-form>
+          <input type="hidden" name="settings_section" value="moderation_automation" />
+          <div class="card-heading">
+            <span class="card-icon moderation-icon">⚠</span>
+            <div><h2>{t("warningAutomationTitle")}</h2><p>{t("warningAutomationDescription")}</p></div>
+          </div>
+          <div class="warning-automation-grid">
+            <div>
+              <label class="field-label" for="minimum-warnings">{t("minimumWarningsLabel")}</label>
+              <input
+                class="settings-input"
+                id="minimum-warnings"
+                name="minimum_warnings"
+                type="number"
+                min="1"
+                max="100"
+                step="1"
+                required
+                value={settings.moderation_settings.minimum_warnings}
+              />
+              <p class="hint">{t("minimumWarningsDescription")}</p>
+            </div>
+            <div>
+              <label class="field-label" for="warning-window-days">{t("warningWindowLabel")}</label>
+              <input
+                class="settings-input"
+                id="warning-window-days"
+                name="warning_window_days"
+                type="number"
+                min="1"
+                max="3650"
+                step="1"
+                required
+                value={settings.moderation_settings.warning_window_days}
+              />
+              <p class="hint">{t("warningWindowDescription")}</p>
+            </div>
+            <div>
+              <label class="field-label" for="warning-action-select">{t("warningActionLabel")}</label>
+              <CustomSelect
+                id="warning-action-select"
+                name="warning_action"
+                options={[
+                  { value: "none", label: t("warningActionNone") },
+                  { value: "mute", label: t("warningActionMute") },
+                  { value: "kick", label: t("warningActionKick") },
+                  { value: "temporary_ban", label: t("warningActionTemporaryBan") },
+                  { value: "permanent_ban", label: t("warningActionPermanentBan") },
+                ]}
+                value={settings.moderation_settings.warning_action}
+                placeholder={t("warningActionNone")}
+                emptyMessage={t("selectNoOptions")}
+              />
+              <p class="hint">{t("warningActionDescription")}</p>
+            </div>
+            <div>
+              <label class="field-label" for="mute-duration-minutes">{t("muteDurationLabel")}</label>
+              <input
+                class="settings-input"
+                id="mute-duration-minutes"
+                name="mute_duration_minutes"
+                type="number"
+                min="1"
+                max="40320"
+                step="1"
+                required
+                value={settings.moderation_settings.mute_duration_minutes}
+              />
+              <p class="hint">{t("muteDurationDescription")}</p>
+            </div>
+            <div>
+              <label class="field-label" for="temporary-ban-hours">{t("temporaryBanDurationLabel")}</label>
+              <input
+                class="settings-input"
+                id="temporary-ban-hours"
+                name="temporary_ban_hours"
+                type="number"
+                min="1"
+                max="8760"
+                step="1"
+                required
+                value={settings.moderation_settings.temporary_ban_hours}
+              />
+              <p class="hint">{t("temporaryBanDurationDescription")}</p>
+            </div>
+          </div>
+          <p
+            class="autosave-status"
+            data-autosave-status
+            data-ready={t("autoSaveReady")}
+            data-saving={t("autoSaveSaving")}
+            data-saved={t("autoSaveSaved")}
+            data-failed={t("autoSaveFailed")}
+            data-incomplete={t("autoSaveIncomplete")}
+            role="status"
+            aria-live="polite"
+          >{t("autoSaveReady")}</p>
+          <div class="form-actions"><span>{t("changesOnlyThisServer")}</span></div>
+        </form>
+        <form class="settings-card" action={`/api/dashboard/${guildId}`} method="POST" data-autosave-form>
+          <input type="hidden" name="settings_section" value="reports" />
+          <div class="card-heading">
+            <span class="card-icon moderation-icon">⚑</span>
+            <div><h2>{t("reports")}</h2><p>{t("reportSettingsDescription")}</p></div>
+          </div>
+          <label class="field-label" for="report-channel-select">{t("reportChannel")}</label>
+          <CustomSelect
+            id="report-channel-select"
+            name="report_channel_id"
+            options={[
+              { value: "", label: t("disableReports") },
+              ...channels.map((channel) => ({ value: channel.id, label: `# ${channel.name}` })),
+            ]}
+            value={settings.report_channel_id || ""}
+            placeholder={t("disableReports")}
+            emptyMessage={t("selectNoOptions")}
+          />
+          <p class="hint">{t("reportPrivacyDescription")}</p>
+          <p class="hint">{t("reportCommandDescription")}</p>
+          <p
+            class="autosave-status"
+            data-autosave-status
+            data-ready={t("autoSaveReady")}
+            data-saving={t("autoSaveSaving")}
+            data-saved={t("autoSaveSaved")}
+            data-failed={t("autoSaveFailed")}
+            data-incomplete={t("autoSaveIncomplete")}
+            role="status"
+            aria-live="polite"
+          >{t("autoSaveReady")}</p>
+          <div class="form-actions"><span>{t("changesOnlyThisServer")}</span></div>
+        </form>
+        <section class="module-card">
+          <div class="eyebrow">{t("reportHowToTitle")}</div>
+          <p>{t("reportHowToDescription")}</p>
+          <strong>/report</strong>
+        </section>
+      </div>
     ) : section === "uebersicht" ? (
       <div class="overview-grid">
         <a class="overview-card" href={`/dashboard/${guildId}/willkommen`}><span class="overview-icon">✦</span><strong>{t("welcomeAndLeave")}</strong><small>{t("joinedAndLeft")}</small><span class="overview-arrow">→</span></a>
@@ -524,7 +755,6 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
     const editor = document.querySelector("[data-ticket-editor]");
     const form = editor?.querySelector("[data-ticket-editor-form]");
     const panelList = document.querySelector("[data-ticket-panel-list]");
-    const toggleButton = document.querySelector("[data-ticket-module-toggle]");
     const editorStatus = editor?.querySelector("[data-ticket-editor-status]");
     const panelNameInput = editor?.querySelector("[name='panel_name']");
     const panelIdInput = editor?.querySelector("[data-ticket-panel-id]");
@@ -537,12 +767,6 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
     const publishPanelButton = document.querySelector("[data-publish-ticket-panel]");
     const strings = {
       namePlaceholder: ticketManagement?.dataset.namePlaceholder || "",
-      moduleEnabled: ticketManagement?.dataset.moduleEnabled || "",
-      moduleDisabled: ticketManagement?.dataset.moduleDisabled || "",
-      moduleEnabledDescription: ticketManagement?.dataset.moduleEnabledDescription || "",
-      moduleDisabledDescription: ticketManagement?.dataset.moduleDisabledDescription || "",
-      disable: ticketManagement?.dataset.disableLabel || "",
-      enable: ticketManagement?.dataset.enableLabel || "",
       edit: ticketManagement?.dataset.editLabel || "",
       saveFailed: editorStatus?.dataset.failed || "",
       panelPublished: ticketManagement?.dataset.panelPublished || "",
@@ -727,37 +951,6 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
     });
     savePanelButton?.addEventListener("click", () => void savePanel(false));
     publishPanelButton?.addEventListener("click", () => void savePanel(true));
-
-    toggleButton?.addEventListener("click", async () => {
-      const enabled = toggleButton.dataset.enabled !== "true";
-      const formData = new FormData();
-      formData.set("settings_section", "ticket");
-      formData.set("ticket_action", "toggle_module");
-      formData.set("enabled", String(enabled));
-      toggleButton.disabled = true;
-      try {
-        const response = await fetch(apiUrl, {
-          method: "POST",
-          body: formData,
-          headers: { Accept: "application/json", "X-Wolf-Autosave": "true" },
-        });
-        const result = await response.json();
-        if (!response.ok || !result.ok) throw new Error(result.error || strings.saveFailed);
-        toggleButton.dataset.enabled = String(enabled);
-        if (publishPanelButton) publishPanelButton.disabled = optionsUnavailable || !enabled;
-        toggleButton.textContent = enabled ? strings.disable : strings.enable;
-        const banner = document.querySelector("[data-ticket-module-banner]");
-        banner.classList.toggle("inactive", !enabled);
-        banner.querySelector("[data-ticket-module-label]").textContent = enabled ? strings.moduleEnabled : strings.moduleDisabled;
-        banner.querySelector("[data-ticket-module-description]").textContent = enabled ? strings.moduleEnabledDescription : strings.moduleDisabledDescription;
-        banner.querySelector(".ticket-module-check").textContent = enabled ? "✓" : "Ⅱ";
-      } catch (error) {
-        console.error("[Dashboard] Ticket-Modulstatus konnte nicht gespeichert werden:", error);
-        window.alert(error.message || strings.saveFailed);
-      } finally {
-        toggleButton.disabled = false;
-      }
-    });
 </script>
 
 <style>
@@ -783,6 +976,18 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .secondary-button:hover { border-color: #5b536d; background: #282632; }
   .secondary-button:disabled, .primary-button:disabled { opacity: .5; cursor: not-allowed; }
   .settings-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(220px, .75fr); align-items: start; gap: 14px; }
+  .settings-grid > :global(.module-status-banner) { grid-column: 1 / -1; }
+  .moderation-section-title { margin: 0 0 16px; padding-bottom: 14px; border-bottom: 1px solid #292a33; }
+  .moderation-permission-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 14px; }
+  .moderation-permission-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
+  .moderation-permission-field .field-label { margin: 0; }
+  .moderation-permission-field p { min-height: 28px; margin: 0; color: #85838f; font-size: 10px; line-height: 1.4; }
+  .moderation-general { margin-top: 24px; padding-top: 18px; border-top: 1px solid #292a33; }
+  .moderation-general h3 { margin: 0 0 16px; font-size: 13px; }
+  .moderation-blacklist-field { max-width: 420px; }
+  .warning-automation-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 14px; }
+  .settings-input { width: 100%; min-height: 41px; padding: 0 11px; border: 1px solid #34323f; border-radius: 8px; outline: none; color: #e6e2ef; background: #15151d; font: inherit; font-size: 11px; }
+  .settings-input:focus { border-color: #9274e0; box-shadow: 0 0 0 3px #9274e026; }
   .settings-card, .side-card { padding: 20px; }
   .card-heading { display: flex; align-items: center; gap: 11px; margin-bottom: 18px; }
   .card-heading h2 { font-size: 13px; }
@@ -811,16 +1016,7 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .autosave-status[data-state="incomplete"] { color: #d8b579; }
   .ticket-instructions { margin-top: 10px; color: #94929f; font-size: 11px; line-height: 1.7; }
   .ticket-management { display: grid; gap: 22px; }
-  .ticket-module-banner { display: flex; min-height: 80px; align-items: center; gap: 17px; padding: 18px 24px; border: 1px solid #173d2b; border-radius: 9px; color: #36d47c; background: linear-gradient(110deg, #10271d, #11231b); }
-  .ticket-module-banner.inactive { border-color: #51412a; color: #dfb768; background: linear-gradient(110deg, #292116, #231e18); }
-  .ticket-module-check { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border: 2px solid currentColor; border-radius: 50%; font-size: 16px; font-weight: 650; }
-  .ticket-module-copy { min-width: 0; flex: 1; }
-  .ticket-module-copy strong { display: block; font-size: 13px; font-weight: 720; }
-  .ticket-module-copy p { margin: 5px 0 0; color: inherit; font-size: 11px; line-height: 1.55; opacity: .9; }
-  .ticket-module-toggle { min-height: 32px; padding: 0 11px; border: 1px solid #24633e; border-radius: 6px; color: #44d886; background: #10291d; cursor: pointer; font: inherit; font-size: 10px; font-weight: 650; white-space: nowrap; }
-  .ticket-module-toggle:hover { background: #173a28; }
-  .inactive .ticket-module-toggle { border-color: #70562c; color: #e4c47f; background: #302719; }
-  .ticket-module-toggle:disabled { opacity: .55; cursor: wait; }
+  .module-page { display: grid; gap: 22px; }
   .ticket-panels-card { overflow: hidden; border: 1px solid #30313b; border-radius: 9px; background: #15161c; }
   .ticket-panels-card > header { padding: 17px 22px; border-bottom: 1px solid #30313b; }
   .ticket-panels-card > header h2 { margin: 0; font-size: 14px; }
@@ -848,9 +1044,9 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .ticket-editor-actions > span { color: #85838f; font-size: 9px; }
   .ticket-editor-actions .ticket-actions { justify-content: flex-end; }
   @media (max-width: 650px) {
-    .ticket-module-banner { align-items: flex-start; flex-wrap: wrap; padding: 16px; }
-    .ticket-module-copy { flex-basis: calc(100% - 50px); }
-    .ticket-module-toggle { margin-left: 45px; }
+    .moderation-permission-grid { grid-template-columns: 1fr; }
+    .warning-automation-grid { grid-template-columns: 1fr; }
+    .moderation-permission-field p { min-height: 0; }
     .ticket-panel-grid { grid-template-columns: 1fr; padding: 14px; }
     .ticket-editor-actions { align-items: stretch; flex-direction: column; }
     .ticket-editor-actions .ticket-actions { flex-direction: column; }

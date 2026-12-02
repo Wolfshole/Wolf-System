@@ -1,0 +1,125 @@
+---
+const { guildId, moduleKey, enabled, t } = Astro.props;
+---
+
+<section
+  class:list={["module-status-banner", { inactive: !enabled }]}
+  data-module-status-banner
+  data-module-key={moduleKey}
+  data-module-api={`/api/dashboard/${guildId}`}
+  data-enabled-label={t("moduleEnabled")}
+  data-disabled-label={t("moduleDisabled")}
+  data-enabled-description={t("moduleEnabledDescription")}
+  data-disabled-description={t("moduleDisabledDescription")}
+>
+  <span class="module-status-indicator" data-module-indicator aria-hidden="true">{enabled ? "✓" : "Ⅱ"}</span>
+  <div class="module-status-copy">
+    <strong data-module-label>{t(enabled ? "moduleEnabled" : "moduleDisabled")}</strong>
+    <p data-module-description>{t(enabled ? "moduleEnabledDescription" : "moduleDisabledDescription")}</p>
+  </div>
+  <button
+    type="button"
+    class="module-status-toggle"
+    data-module-toggle
+    data-enabled={String(enabled)}
+    data-enable-label={t("moduleEnable")}
+    data-disable-label={t("moduleDisable")}
+    data-failed-message={t("moduleToggleFailed")}
+  >{t(enabled ? "moduleDisable" : "moduleEnable")}</button>
+</section>
+
+<script>
+  document.querySelectorAll("[data-module-status-banner]").forEach((banner) => {
+    const toggle = banner.querySelector("[data-module-toggle]");
+    toggle?.addEventListener("click", async () => {
+      const enabled = toggle.dataset.enabled !== "true";
+      const formData = new FormData();
+      formData.set("settings_section", "module");
+      formData.set("module_key", banner.dataset.moduleKey);
+      formData.set("enabled", String(enabled));
+      toggle.disabled = true;
+
+      try {
+        const response = await fetch(banner.dataset.moduleApi, {
+          method: "POST",
+          body: formData,
+          headers: { Accept: "application/json" },
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok) {
+          throw new Error(result.error || toggle.dataset.failedMessage);
+        }
+
+        toggle.dataset.enabled = String(enabled);
+        toggle.textContent = enabled ? toggle.dataset.disableLabel : toggle.dataset.enableLabel;
+        banner.classList.toggle("inactive", !enabled);
+        banner.querySelector("[data-module-label]").textContent =
+          enabled ? banner.dataset.enabledLabel : banner.dataset.disabledLabel;
+        banner.querySelector("[data-module-description]").textContent =
+          enabled ? banner.dataset.enabledDescription : banner.dataset.disabledDescription;
+        banner.querySelector("[data-module-indicator]").textContent = enabled ? "✓" : "Ⅱ";
+        document.querySelectorAll(`[data-module-dependent="${banner.dataset.moduleKey}"]`)
+          .forEach((control) => { control.disabled = !enabled || control.dataset.unavailable === "true"; });
+      } catch (error) {
+        console.error("[Dashboard] Modulstatus konnte nicht gespeichert werden:", error);
+        window.alert(error.message || toggle.dataset.failedMessage);
+      } finally {
+        toggle.disabled = false;
+      }
+    });
+  });
+</script>
+
+<style>
+  .module-status-banner {
+    display: flex;
+    min-height: 80px;
+    align-items: center;
+    gap: 17px;
+    padding: 18px 24px;
+    border: 1px solid #173d2b;
+    border-radius: 9px;
+    color: #36d47c;
+    background: linear-gradient(110deg, #10271d, #11231b);
+  }
+  .module-status-banner.inactive {
+    border-color: #51412a;
+    color: #dfb768;
+    background: linear-gradient(110deg, #292116, #231e18);
+  }
+  .module-status-indicator {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    place-items: center;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    font-size: 16px;
+    font-weight: 650;
+  }
+  .module-status-copy { min-width: 0; flex: 1; }
+  .module-status-copy strong { display: block; font-size: 13px; font-weight: 720; }
+  .module-status-copy p { margin: 5px 0 0; color: inherit; font-size: 11px; line-height: 1.55; opacity: .9; }
+  .module-status-toggle {
+    min-height: 32px;
+    padding: 0 11px;
+    border: 1px solid #24633e;
+    border-radius: 6px;
+    color: #44d886;
+    background: #10291d;
+    cursor: pointer;
+    font: inherit;
+    font-size: 10px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .module-status-toggle:hover { background: #173a28; }
+  .inactive .module-status-toggle { border-color: #70562c; color: #e4c47f; background: #302719; }
+  .module-status-toggle:disabled { opacity: .55; cursor: wait; }
+  @media (max-width: 650px) {
+    .module-status-banner { align-items: flex-start; flex-wrap: wrap; padding: 16px; }
+    .module-status-copy { flex-basis: calc(100% - 50px); }
+    .module-status-toggle { margin-left: 45px; }
+  }
+</style>

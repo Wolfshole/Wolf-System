@@ -8,15 +8,20 @@ const {
   emptyMessage,
   requiredBy,
   required = false,
+  multiple = false,
+  selectedValues = [],
 } = Astro.props;
 const selectedOption = value ? options.find((option) => option.value === value) : undefined;
+const selectedOptions = multiple
+  ? options.filter((option) => selectedValues.includes(option.value))
+  : [];
 ---
 
-<div class="custom-select" data-custom-select>
+<div class="custom-select" data-custom-select data-multiple={multiple ? "true" : undefined}>
   <input
     type="hidden"
     name={name}
-    value={value}
+    value={multiple ? JSON.stringify(selectedValues) : value}
     data-select-value
     data-required={required ? "true" : undefined}
     data-required-by={requiredBy || undefined}
@@ -31,8 +36,8 @@ const selectedOption = value ? options.find((option) => option.value === value) 
     aria-required={required ? "true" : undefined}
     data-select-trigger
   >
-    <span class:list={["select-label", { empty: !selectedOption }]} data-select-label data-placeholder={placeholder}>
-      {selectedOption?.label ?? placeholder}
+    <span class:list={["select-label", { empty: multiple ? selectedOptions.length === 0 : !selectedOption }]} data-select-label data-placeholder={placeholder}>
+      {multiple ? (selectedOptions.map((option) => option.label).join(", ") || placeholder) : (selectedOption?.label ?? placeholder)}
     </span>
     <svg aria-hidden="true" viewBox="0 0 16 16" focusable="false">
       <path d="m3.5 5.75 4.5 4.5 4.5-4.5" />
@@ -42,6 +47,7 @@ const selectedOption = value ? options.find((option) => option.value === value) 
     class="select-menu"
     id={`${id}-options`}
     role="listbox"
+    aria-multiselectable={multiple ? "true" : undefined}
     aria-labelledby={id}
     aria-live="polite"
     hidden
@@ -53,7 +59,7 @@ const selectedOption = value ? options.find((option) => option.value === value) 
         class="select-option"
         type="button"
         role="option"
-        aria-selected={option.value === value ? "true" : "false"}
+        aria-selected={(multiple ? selectedValues.includes(option.value) : option.value === value) ? "true" : "false"}
         tabindex="-1"
         data-option-value={option.value}
       >
@@ -187,6 +193,28 @@ const selectedOption = value ? options.find((option) => option.value === value) 
 
     options.forEach((option, index) => {
       option.addEventListener("click", () => {
+        if (select.dataset.multiple === "true") {
+          const selectedValues = new Set(JSON.parse(valueInput.value || "[]"));
+          const optionValue = option.dataset.optionValue || "";
+          if (selectedValues.has(optionValue)) selectedValues.delete(optionValue);
+          else selectedValues.add(optionValue);
+
+          valueInput.value = JSON.stringify([...selectedValues]);
+          const selectedLabels = options
+            .filter((item) => selectedValues.has(item.dataset.optionValue))
+            .map((item) => item.textContent?.trim() || "")
+            .filter(Boolean);
+          label.textContent = selectedLabels.join(", ") || label.dataset.placeholder || "";
+          label.classList.toggle("empty", selectedValues.size === 0);
+          trigger.removeAttribute("aria-invalid");
+          options.forEach((item) =>
+            item.setAttribute("aria-selected", String(selectedValues.has(item.dataset.optionValue))),
+          );
+          valueInput.dispatchEvent(new Event("change", { bubbles: true }));
+          option.focus();
+          return;
+        }
+
         valueInput.value = option.dataset.optionValue || "";
         label.textContent = option.textContent?.trim() || "";
         label.classList.remove("empty");

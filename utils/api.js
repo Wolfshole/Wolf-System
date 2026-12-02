@@ -1,4 +1,5 @@
 const axios = require("axios");
+const { PermissionFlagsBits } = require("discord.js");
 
 const API_URL =
   process.env.API_URL || process.env.DASHBOARD_URL || "http://localhost:4321";
@@ -31,6 +32,9 @@ async function getGuildSettings(guildId) {
       muteRoleId: s.mute_role_id,
       jailRoleId: s.jail_role_id,
       logChannelId: s.log_channel_id,
+      reportChannelId: s.report_channel_id,
+      moderationRoles: s.moderation_roles || {},
+      moderationSettings: s.moderation_settings || {},
       ticketCategoryId: s.ticket_category_id,
       supportVoiceChannelId: s.support_voice_channel_id,
       tickets: s.tickets || {},
@@ -42,6 +46,88 @@ async function getGuildSettings(guildId) {
   }
 }
 
+function isModerationAccessAllowed({
+  isGuildOwner,
+  isAdministrator,
+  memberRoleIds,
+  configuredRoleIds,
+  fallbackPermissionRequired,
+  fallbackPermissionGranted,
+}) {
+  if (isGuildOwner || isAdministrator) return true;
+  if (configuredRoleIds.length > 0) {
+    return configuredRoleIds.some((roleId) => memberRoleIds.includes(roleId));
+  }
+  return !fallbackPermissionRequired || fallbackPermissionGranted;
+}
+
+const moderationPermissionByCommand = {
+  ban: "ban",
+  banlist: "ban",
+  clear: null,
+  kick: "kick",
+  mute: "mute",
+  unban: "ban",
+  warn: "warn",
+  warnings: "modLogsView",
+};
+
+function getModerationPermissionRoleIds(moderationRoles, commandName) {
+  const permissionName = moderationPermissionByCommand[commandName];
+  if (!permissionName) return [];
+
+  if (permissionName === "ban") {
+    return [...new Set([
+      ...(Array.isArray(moderationRoles.ban) ? moderationRoles.ban : []),
+      ...(Array.isArray(moderationRoles.banlist) ? moderationRoles.banlist : []),
+      ...(Array.isArray(moderationRoles.unban) ? moderationRoles.unban : []),
+    ])];
+  }
+  if (Array.isArray(moderationRoles[permissionName])) {
+    return moderationRoles[permissionName];
+  }
+  if (permissionName === "modLogsView" && Array.isArray(moderationRoles.warnings)) {
+    return moderationRoles.warnings;
+  }
+  return [];
+}
+
+async function getModerationCommandAccess(interaction, commandName, fallbackPermission) {
+  const settings = await getGuildSettings(interaction.guild.id);
+  const enabled =
+    settings.modules.moderation !== false &&
+    settings.modules[commandName] !== false;
+  if (!enabled) return { enabled: false, authorized: false, blacklistedRoleIds: [] };
+
+  const configuredRoleIds = getModerationPermissionRoleIds(settings.moderationRoles, commandName);
+  const blacklistedRoleIds = Array.isArray(settings.moderationRoles.blacklist)
+    ? settings.moderationRoles.blacklist
+    : [];
+  const memberPermissions = interaction.member?.permissions;
+  const isAdministrator =
+    interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+    memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+    false;
+  const fallbackPermissionGranted = fallbackPermission
+    ? memberPermissions?.has(fallbackPermission) ||
+      interaction.memberPermissions?.has(fallbackPermission) ||
+      false
+    : true;
+
+  return {
+    enabled: true,
+    authorized: isModerationAccessAllowed({
+      isGuildOwner: interaction.guild.ownerId === interaction.user.id,
+      isAdministrator,
+      memberRoleIds: [...(interaction.member?.roles?.cache?.keys() || [])],
+      configuredRoleIds,
+      fallbackPermissionRequired: Boolean(fallbackPermission),
+      fallbackPermissionGranted,
+    }),
+    blacklistedRoleIds,
+  };
+}
+
 /**
  * Prüft, ob ein Command auf diesem Server aktiviert ist
  */
@@ -49,7 +135,19 @@ async function isCommandEnabled(guildId, commandName) {
   try {
     const res = await client.get(`/api/guilds/${guildId}/modules`);
     const modules = res.data || {};
-    return modules[commandName] !== false;
+    const commandModules = {
+      ban: "moderation",
+      banlist: "moderation",
+      clear: "moderation",
+      kick: "moderation",
+      mute: "moderation",
+      report: "moderation",
+      unban: "moderation",
+      warn: "moderation",
+      warnings: "moderation",
+    };
+    const moduleKey = commandModules[commandName] || commandName;
+    return modules[moduleKey] !== false && modules[commandName] !== false;
   } catch (error) {
     console.error(`[API] Modulstatus konnte nicht geladen werden (${commandName}):`, error.message);
     throw error;
@@ -75,13 +173,51 @@ async function syncBotGuilds(botClient, { quiet = false } = {}) {
 
 async function storeWarning(warning) {
   try {
-    await client.post(`/api/guilds/${warning.guildId}/warnings`, {
+    const response = await client.post(`/api/guilds/${warning.guildId}/warnings`, {
       userId: warning.userId,
       moderatorId: warning.moderatorId,
       reason: warning.reason,
     });
+    return response.data;
   } catch (error) {
     console.error(`[API] Verwarnung konnte nicht gespeichert werden (${warning.guildId}):`, error.message);
+    throw error;
+  }
+}
+
+async function getDueTemporaryBans() {
+  try {
+    const response = await client.get("/api/internal/temporary-bans");
+    return response.data;
+  } catch (error) {
+    console.error("[API] Abgelaufene temporäre Banns konnten nicht geladen werden:", error.message);
+    throw error;
+  }
+}
+
+async function scheduleTemporaryBan(guildId, userId, expiresAt) {
+  try {
+    await client.post("/api/internal/temporary-bans", {
+      action: "schedule",
+      guildId,
+      userId,
+      expiresAt,
+    });
+  } catch (error) {
+    console.error(`[API] Temporärer Bann konnte nicht geplant werden (${guildId}/${userId}):`, error.message);
+    throw error;
+  }
+}
+
+async function removeTemporaryBan(guildId, userId) {
+  try {
+    await client.post("/api/internal/temporary-bans", {
+      action: "remove",
+      guildId,
+      userId,
+    });
+  } catch (error) {
+    console.error(`[API] Temporärer Bann konnte nicht entfernt werden (${guildId}/${userId}):`, error.message);
     throw error;
   }
 }
@@ -100,8 +236,14 @@ async function getWarnings(guildId, userId) {
 
 module.exports = {
   getGuildSettings,
+  getModerationCommandAccess,
+  getModerationPermissionRoleIds,
+  isModerationAccessAllowed,
   isCommandEnabled,
   syncBotGuilds,
   storeWarning,
+  getDueTemporaryBans,
+  scheduleTemporaryBan,
+  removeTemporaryBan,
   getWarnings,
 };

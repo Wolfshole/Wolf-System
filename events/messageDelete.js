@@ -8,6 +8,7 @@ module.exports = {
 
     try {
       const settings = await getGuildSettings(message.guild.id);
+      if (settings.modules?.logging === false) return;
       await sendGuildLog(message.guild, settings.logChannelId, {
         title: "Nachricht gelöscht",
         description: [

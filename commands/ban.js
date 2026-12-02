@@ -1,6 +1,11 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require("discord.js");
 
-const { isCommandEnabled } = require("../utils/api");
+const { getModerationCommandAccess } = require("../utils/api");
+const {
+  BLACKLISTED_TARGET_ERROR,
+  fetchGuildMemberForModeration,
+  isModerationTargetBlacklisted,
+} = require("../utils/moderation");
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -18,30 +23,44 @@ module.exports = {
         .setDescription("Grund für den Ban")
         .setRequired(false),
     )
-    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers),
+    .setDefaultMemberPermissions(null),
 
   async execute(interaction) {
     const guildId = interaction.guild.id;
 
-    // API-Check: Ist der Command aktiviert?
-    const enabled = await isCommandEnabled(guildId, "ban");
-    if (!enabled) {
+    const access = await getModerationCommandAccess(
+      interaction,
+      "ban",
+      PermissionFlagsBits.BanMembers,
+    );
+    if (!access.enabled) {
       return interaction.reply({
         content: "❌ Der `/ban` Command ist auf diesem Server deaktiviert.",
         ephemeral: true,
       });
     }
-
-    // ... Rest deines Ban-Codes bleibt gleich ...
-    const target = interaction.options.getUser("user");
-    const reason =
-      interaction.options.getString("grund") || "Kein Grund angegeben";
-
-    if (!interaction.member.permissions.has(PermissionFlagsBits.BanMembers)) {
+    if (!access.authorized) {
       return interaction.reply({
         content: "Du hast keine Berechtigung für diesen Befehl!",
         ephemeral: true,
       });
+    }
+
+    const target = interaction.options.getUser("user");
+    const reason =
+      interaction.options.getString("grund") || "Kein Grund angegeben";
+    let targetMember;
+    try {
+      targetMember = await fetchGuildMemberForModeration(interaction.guild, target.id);
+    } catch (error) {
+      console.error(`[Moderation] Zielrollen für Ban konnten nicht geprüft werden (${target.id}):`, error);
+      return interaction.reply({
+        content: "Die Rollen des Nutzers konnten nicht geprüft werden. Es wurde kein Ban ausgeführt.",
+        ephemeral: true,
+      });
+    }
+    if (isModerationTargetBlacklisted(targetMember, access.blacklistedRoleIds)) {
+      return interaction.reply({ content: BLACKLISTED_TARGET_ERROR, ephemeral: true });
     }
 
     try {

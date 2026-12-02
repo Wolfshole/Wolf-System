@@ -4,27 +4,27 @@ const {
   PermissionFlagsBits,
 } = require("discord.js");
 
-const { isCommandEnabled } = require("../utils/api");
+const { getModerationCommandAccess } = require("../utils/api");
 
 module.exports = {
   data: new SlashCommandBuilder()
     .setName("banlist")
     .setDescription("Listet alle gebannten Nutzer des Servers")
-    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers),
+    .setDefaultMemberPermissions(null),
 
   async execute(interaction) {
-    const guildId = interaction.guild.id;
-
-    // API Check: Ist der Command aktiviert?
-    const enabled = await isCommandEnabled(guildId, "banlist");
-    if (!enabled) {
+    const access = await getModerationCommandAccess(
+      interaction,
+      "banlist",
+      PermissionFlagsBits.BanMembers,
+    );
+    if (!access.enabled) {
       return interaction.reply({
         content: "❌ Der `/banlist` Command ist auf diesem Server deaktiviert.",
         ephemeral: true,
       });
     }
-
-    if (!interaction.member.permissions.has(PermissionFlagsBits.BanMembers)) {
+    if (!access.authorized) {
       return interaction.reply({
         content: "Du hast nicht die Berechtigung um das zu nutzen!",
         ephemeral: true,

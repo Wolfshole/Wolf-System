@@ -36,11 +36,11 @@ export async function POST({ request, params }) {
     return new Response("Ungültige Verwarnungsdaten.", { status: 400 });
   }
 
-  await storeWarning({
+  const result = await storeWarning({
     guildId: params.guildId,
     userId: body.userId,
     moderatorId: body.moderatorId,
     reason: body.reason.trim(),
   });
-  return Response.json({ stored: true }, { status: 201 });
+  return Response.json({ stored: true, ...result }, { status: 201 });
 }

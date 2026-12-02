@@ -5,9 +5,24 @@ import { DatabaseSync } from "node:sqlite";
 import mysql from "mysql2/promise";
 import { statusMonitorIntervalMs, statusServices } from "../status.mjs";
 
+const defaultModerationSettings = {
+  minimum_warnings: 3,
+  warning_window_days: 30,
+  warning_action: "none",
+  mute_duration_minutes: 10,
+  temporary_ban_hours: 24,
+};
+
+function parseModerationSettings(value) {
+  return {
+    ...defaultModerationSettings,
+    ...JSON.parse(value || "{}"),
+  };
+}
+
 const mysqlEnvironmentNames = ["DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"];
 const hasMysqlConfiguration = mysqlEnvironmentNames.some((name) =>
-  Object.hasOwn(process.env, name),
+  Boolean(process.env[name]?.trim()),
 );
 const isNetlify = process.env.NETLIFY === "true";
 
@@ -61,6 +76,9 @@ if (useMysql) {
       leave_channel_id TEXT,
       leave_message TEXT NOT NULL DEFAULT '😢 {user} hat den Server verlassen.',
       log_channel_id TEXT,
+      report_channel_id TEXT,
+      moderation_roles_json TEXT NOT NULL DEFAULT '{}',
+      moderation_settings_json TEXT NOT NULL DEFAULT '{}',
       modules_json TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -146,6 +164,21 @@ if (useMysql) {
     CREATE INDEX IF NOT EXISTS warnings_guild_user_idx
       ON warnings (guild_id, user_id, id DESC);
 
+    CREATE TABLE IF NOT EXISTS warning_automation_locks (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      PRIMARY KEY (guild_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS temporary_bans (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      PRIMARY KEY (guild_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS temporary_bans_expires_idx
+      ON temporary_bans (expires_at);
+
     CREATE TABLE IF NOT EXISTS user_preferences (
       user_id TEXT PRIMARY KEY,
       language TEXT NOT NULL DEFAULT 'de',
@@ -191,6 +224,15 @@ if (useMysql) {
   if (!guildSettingsColumns.has("log_channel_id")) {
     sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN log_channel_id TEXT");
   }
+  if (!guildSettingsColumns.has("report_channel_id")) {
+    sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN report_channel_id TEXT");
+  }
+  if (!guildSettingsColumns.has("moderation_roles_json")) {
+    sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN moderation_roles_json TEXT NOT NULL DEFAULT '{}'");
+  }
+  if (!guildSettingsColumns.has("moderation_settings_json")) {
+    sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN moderation_settings_json TEXT NOT NULL DEFAULT '{}'");
+  }
   const sessionColumns = new Set(
     sqliteDatabase.prepare("PRAGMA table_info(dashboard_sessions)").all().map((column) => column.name),
   );
@@ -223,6 +265,9 @@ if (useMysql) {
       leave_channel_id VARCHAR(32) NULL,
       leave_message TEXT NOT NULL,
       log_channel_id VARCHAR(32) NULL,
+      report_channel_id VARCHAR(32) NULL,
+      moderation_roles_json LONGTEXT NULL,
+      moderation_settings_json LONGTEXT NULL,
       modules_json LONGTEXT NOT NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -297,6 +342,18 @@ if (useMysql) {
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       KEY warnings_guild_user_idx (guild_id, user_id, id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS warning_automation_locks (
+      guild_id VARCHAR(32) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      PRIMARY KEY (guild_id, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS temporary_bans (
+      guild_id VARCHAR(32) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      expires_at BIGINT NOT NULL,
+      PRIMARY KEY (guild_id, user_id),
+      KEY temporary_bans_expires_idx (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS user_preferences (
       user_id VARCHAR(32) PRIMARY KEY,
       language VARCHAR(8) NOT NULL DEFAULT 'de',
@@ -333,6 +390,36 @@ if (useMysql) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ];
   for (const statement of mysqlTables) await mysqlPool.query(statement);
+  const [reportChannelColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'guild_settings'
+      AND column_name = 'report_channel_id'
+  `);
+  if (Number(reportChannelColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN report_channel_id VARCHAR(32) NULL");
+  }
+  const [moderationRoleColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'guild_settings'
+      AND column_name = 'moderation_roles_json'
+  `);
+  if (Number(moderationRoleColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN moderation_roles_json LONGTEXT NULL");
+  }
+  const [moderationSettingsColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'guild_settings'
+      AND column_name = 'moderation_settings_json'
+  `);
+  if (Number(moderationSettingsColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN moderation_settings_json LONGTEXT NULL");
+  }
   await mysqlPool.query(`
     INSERT IGNORE INTO guild_ticket_panels (
       panel_id, guild_id, name, category_id, support_role_id, panel_channel_id
@@ -419,6 +506,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     guild_settings: [
       "guild_id", "welcome_enabled", "welcome_channel_id", "welcome_message",
       "leave_enabled", "leave_channel_id", "leave_message", "log_channel_id",
+      "report_channel_id", "moderation_roles_json", "moderation_settings_json",
       "modules_json", "updated_at",
     ],
     guild_ticket_settings: [
@@ -438,6 +526,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     status_checks: ["service_id", "checked_at", "is_up", "latency_ms"],
     status_incidents: ["id", "service_id", "started_at", "resolved_at"],
     warnings: ["id", "guild_id", "user_id", "moderator_id", "reason", "created_at"],
+    temporary_bans: ["guild_id", "user_id", "expires_at"],
     user_preferences: [
       "user_id", "language", "theme", "background_color", "surface_color",
       "accent_color", "updated_at",
@@ -459,6 +548,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     status_checks: ["service_id", "checked_at"],
     status_incidents: ["id"],
     warnings: ["id"],
+    temporary_bans: ["guild_id", "user_id"],
     user_preferences: ["user_id"],
     user_connections: ["user_id", "provider"],
     user_social_links: ["id"],
@@ -466,6 +556,9 @@ export async function migrateSqliteToMysql(sourcePath) {
   };
   const legacyDefaults = {
     "guild_settings.log_channel_id": null,
+    "guild_settings.report_channel_id": null,
+    "guild_settings.moderation_roles_json": "{}",
+    "guild_settings.moderation_settings_json": "{}",
     "dashboard_sessions.oauth_tokens": null,
     "dashboard_sessions.guilds_synced_at": 0,
   };
@@ -479,7 +572,7 @@ export async function migrateSqliteToMysql(sourcePath) {
         .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
         .get(table);
       if (!exists) {
-        if (table === "guild_ticket_settings") {
+        if (table === "guild_ticket_settings" || table === "temporary_bans") {
           migrated[table] = 0;
           continue;
         }
@@ -570,6 +663,9 @@ export async function getGuildSettings(guildId) {
       leave_channel_id: null,
       leave_message: "😢 {user} hat den Server verlassen.",
       log_channel_id: null,
+      report_channel_id: null,
+      moderation_roles: {},
+      moderation_settings: { ...defaultModerationSettings },
       modules: {},
     };
   }
@@ -582,6 +678,9 @@ export async function getGuildSettings(guildId) {
     leave_channel_id: row.leave_channel_id,
     leave_message: row.leave_message,
     log_channel_id: row.log_channel_id,
+    report_channel_id: row.report_channel_id,
+    moderation_roles: JSON.parse(row.moderation_roles_json || "{}"),
+    moderation_settings: parseModerationSettings(row.moderation_settings_json),
     modules: JSON.parse(row.modules_json),
   };
 }
@@ -676,9 +775,9 @@ export async function saveGuildTicketPanel(guildId, panel) {
   ]);
 }
 
-export async function setGuildTicketModuleEnabled(guildId, enabled) {
+export async function setGuildModuleEnabled(guildId, moduleKey, enabled) {
   const { modules } = await getGuildSettings(guildId);
-  const updatedModules = { ...modules, tickets: Boolean(enabled) };
+  const updatedModules = { ...modules, [moduleKey]: Boolean(enabled) };
   const serializedModules = JSON.stringify(updatedModules);
   if (mysqlPool) {
     await execute(`
@@ -699,6 +798,10 @@ export async function setGuildTicketModuleEnabled(guildId, enabled) {
   `, [guildId, serializedModules]);
 }
 
+export async function setGuildTicketModuleEnabled(guildId, enabled) {
+  return setGuildModuleEnabled(guildId, "tickets", enabled);
+}
+
 export async function saveGuildLogChannel(guildId, channelId) {
   if (mysqlPool) {
     await execute(`
@@ -716,6 +819,68 @@ export async function saveGuildLogChannel(guildId, channelId) {
       log_channel_id = excluded.log_channel_id,
       updated_at = CURRENT_TIMESTAMP
   `, [guildId, channelId]);
+}
+
+export async function saveGuildReportChannel(guildId, channelId) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_settings (
+        guild_id, report_channel_id, welcome_message, leave_message, modules_json
+      ) VALUES (?, ?, '👋 Willkommen {user}!', '😢 {user} hat den Server verlassen.', '{}')
+      ON DUPLICATE KEY UPDATE report_channel_id = VALUES(report_channel_id)
+    `, [guildId, channelId]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_settings (guild_id, report_channel_id, updated_at)
+    VALUES (?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      report_channel_id = excluded.report_channel_id,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, channelId]);
+}
+
+export async function saveGuildModerationRoles(guildId, moderationRoles) {
+  const serializedRoles = JSON.stringify(moderationRoles);
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_settings (
+        guild_id, moderation_roles_json, welcome_message, leave_message, modules_json
+      ) VALUES (?, ?, '👋 Willkommen {user}!', '😢 {user} hat den Server verlassen.', '{}')
+      ON DUPLICATE KEY UPDATE moderation_roles_json = VALUES(moderation_roles_json)
+    `, [guildId, serializedRoles]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_settings (guild_id, moderation_roles_json, updated_at)
+    VALUES (?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      moderation_roles_json = excluded.moderation_roles_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, serializedRoles]);
+}
+
+export async function saveGuildModerationSettings(guildId, moderationSettings) {
+  const serializedSettings = JSON.stringify(moderationSettings);
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_settings (
+        guild_id, moderation_settings_json, welcome_message, leave_message, modules_json
+      ) VALUES (?, ?, '👋 Willkommen {user}!', '😢 {user} hat den Server verlassen.', '{}')
+      ON DUPLICATE KEY UPDATE moderation_settings_json = VALUES(moderation_settings_json)
+    `, [guildId, serializedSettings]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_settings (guild_id, moderation_settings_json, updated_at)
+    VALUES (?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      moderation_settings_json = excluded.moderation_settings_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, serializedSettings]);
 }
 
 export async function saveGuildSettings(guildId, settings) {
@@ -1047,11 +1212,55 @@ export async function getStatusSnapshot({
   };
 }
 
-export async function storeWarning({ guildId, userId, moderatorId, reason }) {
-  await execute(
-    "INSERT INTO warnings (guild_id, user_id, moderator_id, reason) VALUES (?, ?, ?, ?)",
-    [guildId, userId, moderatorId, reason],
-  );
+export async function storeWarning({ guildId, userId, moderatorId, reason }, { now = Date.now() } = {}) {
+  return withTransaction(async (connection) => {
+    if (mysqlPool) {
+      await execute(`
+        INSERT INTO warning_automation_locks (guild_id, user_id)
+        VALUES (?, ?)
+        ON DUPLICATE KEY UPDATE user_id = VALUES(user_id)
+      `, [guildId, userId], connection);
+    } else {
+      await execute(
+        "INSERT OR IGNORE INTO warning_automation_locks (guild_id, user_id) VALUES (?, ?)",
+        [guildId, userId],
+        connection,
+      );
+    }
+
+    await execute(
+      "INSERT INTO warnings (guild_id, user_id, moderator_id, reason) VALUES (?, ?, ?, ?)",
+      [guildId, userId, moderatorId, reason],
+      connection,
+    );
+
+    const settingsRow = await selectOne(
+      "SELECT moderation_settings_json FROM guild_settings WHERE guild_id = ?",
+      [guildId],
+      connection,
+    );
+    const settings = parseModerationSettings(settingsRow?.moderation_settings_json);
+    const cutoff = new Date(now - settings.warning_window_days * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 19)
+      .replace("T", " ");
+    const countRow = await selectOne(`
+      SELECT COUNT(*) AS warningCount
+      FROM warnings
+      WHERE guild_id = ? AND user_id = ? AND created_at >= ?
+    `, [guildId, userId, cutoff], connection);
+    const warningCount = Number(countRow.warningCount);
+    const escalation = settings.warning_action !== "none" &&
+      warningCount === settings.minimum_warnings
+      ? {
+          action: settings.warning_action,
+          mute_duration_minutes: settings.mute_duration_minutes,
+          temporary_ban_hours: settings.temporary_ban_hours,
+        }
+      : null;
+
+    return { warningCount, escalation };
+  });
 }
 
 export async function getWarnings(guildId, userId) {
@@ -1063,6 +1272,39 @@ export async function getWarnings(guildId, userId) {
     LIMIT 5
   `, [guildId, userId]);
   return warnings;
+}
+
+export async function scheduleTemporaryBan(guildId, userId, expiresAt) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO temporary_bans (guild_id, user_id, expires_at)
+      VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at)
+    `, [guildId, userId, expiresAt]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO temporary_bans (guild_id, user_id, expires_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(guild_id, user_id) DO UPDATE SET expires_at = excluded.expires_at
+  `, [guildId, userId, expiresAt]);
+}
+
+export async function getDueTemporaryBans(now = Date.now()) {
+  return selectMany(`
+    SELECT guild_id AS guildId, user_id AS userId, expires_at AS expiresAt
+    FROM temporary_bans
+    WHERE expires_at <= ?
+    ORDER BY expires_at
+  `, [now]);
+}
+
+export async function removeTemporaryBan(guildId, userId) {
+  await execute(
+    "DELETE FROM temporary_bans WHERE guild_id = ? AND user_id = ?",
+    [guildId, userId],
+  );
 }
 
 export async function getUserPreferences(userId) {

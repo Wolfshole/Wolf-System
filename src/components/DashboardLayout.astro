@@ -74,6 +74,9 @@ const avatarUrl = user.avatar
         <a class:list={["nav-link", { active: !guild }]} href="/dashboard">
           <span class="nav-icon">⠿</span> {t("dashboard")}
         </a>
+        <a class="nav-link" href="/status">
+          <span class="nav-icon">↗</span> {preferences.language === "en" ? "Status monitor" : "Statusmonitor"}
+        </a>
 
         {guild ? (
           <>
@@ -159,6 +162,7 @@ const avatarUrl = user.avatar
               <nav aria-label="Mobile Servermodule">
                 <a href={`${basePath}/uebersicht`}>⌂ {t("overview")}</a>
                 {modules.map((module) => <a href={`${basePath}/${module.id}`}>{module.icon} {t(module.key)}</a>)}
+                <a href="/status">↗ {preferences.language === "en" ? "Status monitor" : "Statusmonitor"}</a>
               </nav>
             </details>
           ) : null}

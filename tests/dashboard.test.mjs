@@ -1,9 +1,22 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const require = createRequire(import.meta.url);
+const {
+  handleTicketButton,
+  createTranscriptBuffer,
+  fetchTicketHistory,
+  renderTranscriptHtml,
+} = require("../utils/tickets.js");
+const {
+  getModerationPermissionRoleIds,
+  isModerationAccessAllowed,
+} = require("../utils/api.js");
+const { isModerationTargetBlacklisted } = require("../utils/moderation.js");
 const testDirectory = mkdtempSync(join(tmpdir(), "wolf-dashboard-test-"));
 process.env.WOLF_DATABASE_PATH = join(testDirectory, "test.sqlite");
 
@@ -34,6 +47,15 @@ test("per-guild welcome and leave settings are saved and read back", async () =>
     leave_channel_id: null,
     leave_message: "Goodbye {user}",
     log_channel_id: null,
+    report_channel_id: null,
+    moderation_roles: {},
+    moderation_settings: {
+      minimum_warnings: 3,
+      warning_window_days: 30,
+      warning_action: "none",
+      mute_duration_minutes: 10,
+      temporary_ban_hours: 24,
+    },
     modules: {},
   });
 });
@@ -52,6 +74,63 @@ test("logging channel persists independently from welcome and leave settings", a
   assert.equal(
     (await databaseModule.getGuildSettings("14345678901234567")).log_channel_id,
     "24345678901234567",
+  );
+});
+
+test("report channels persist per guild independently from logging channels", async () => {
+  const firstGuild = "18345678901234567";
+  const secondGuild = "19345678901234567";
+  const reportChannelId = "28345678901234567";
+  const logChannelId = "29345678901234567";
+
+  await databaseModule.saveGuildReportChannel(firstGuild, reportChannelId);
+  await databaseModule.saveGuildLogChannel(firstGuild, logChannelId);
+
+  assert.equal((await databaseModule.getGuildSettings(firstGuild)).report_channel_id, reportChannelId);
+  assert.equal((await databaseModule.getGuildSettings(firstGuild)).log_channel_id, logChannelId);
+  assert.equal((await databaseModule.getGuildSettings(secondGuild)).report_channel_id, null);
+});
+
+test("moderation role assignments persist independently per guild and command", async () => {
+  const firstGuild = "10345678901234567";
+  const secondGuild = "11345678901234567";
+  const moderationRoles = {
+    ban: ["20345678901234567", "21345678901234567"],
+    blacklist: ["23345678901234567"],
+  };
+
+  await databaseModule.saveGuildModerationRoles(firstGuild, moderationRoles);
+
+  assert.deepEqual(
+    (await databaseModule.getGuildSettings(firstGuild)).moderation_roles,
+    moderationRoles,
+  );
+  assert.deepEqual(
+    (await databaseModule.getGuildSettings(secondGuild)).moderation_roles,
+    {},
+  );
+});
+
+test("warning automation settings persist independently per guild", async () => {
+  const firstGuild = "12345678901234567";
+  const secondGuild = "13345678901234567";
+  const moderationSettings = {
+    minimum_warnings: 4,
+    warning_window_days: 45,
+    warning_action: "temporary_ban",
+    mute_duration_minutes: 10,
+    temporary_ban_hours: 24,
+  };
+
+  await databaseModule.saveGuildModerationSettings(firstGuild, moderationSettings);
+
+  assert.deepEqual(
+    (await databaseModule.getGuildSettings(firstGuild)).moderation_settings,
+    moderationSettings,
+  );
+  assert.equal(
+    (await databaseModule.getGuildSettings(secondGuild)).moderation_settings.warning_action,
+    "none",
   );
 });
 
@@ -119,6 +198,222 @@ test("multiple ticket panels persist per guild and the ticket module can be togg
   await databaseModule.setGuildTicketModuleEnabled(guildId, true);
   assert.equal((await databaseModule.getGuildSettings(guildId)).modules.tickets, true);
   assert.equal((await databaseModule.getGuildTicketPanels(guildId)).length, 2);
+});
+
+test("closing a ticket removes requester access while keeping staff read access", async () => {
+  const ownerId = "18345678901234567";
+  const supportRoleId = "28345678901234567";
+  const permissionEdits = [];
+  const transcriptMessage = {
+    id: "38345678901234567",
+    createdTimestamp: 1,
+    content: "Bitte helft mir.",
+    author: { id: ownerId, username: "Mitglied" },
+    member: { displayName: "Mitglied" },
+    attachments: new Map(),
+    embeds: [],
+  };
+  const transcriptMessages = new Map([[transcriptMessage.id, transcriptMessage]]);
+  let topic;
+  let channelName = "ticket-member";
+  let reply;
+  let staffTranscript;
+  let requesterTranscript;
+  let removedComponents = false;
+  const interaction = {
+    customId: "wolf-ticket:close",
+    channel: {
+      id: "38345678901234567",
+      topic: `wolf-ticket:open:${ownerId}:${supportRoleId}`,
+      name: channelName,
+      permissionOverwrites: {
+        edit: async (id, permissions) => permissionEdits.push([id, permissions]),
+      },
+      messages: { fetch: async () => transcriptMessages },
+      send: async (payload) => { staffTranscript = payload; },
+      setTopic: async (value) => { topic = value; },
+      setName: async (value) => { channelName = value; },
+    },
+    member: { roles: { cache: { has: () => false } } },
+    memberPermissions: { has: () => false },
+    user: {
+      id: ownerId,
+      send: async (payload) => { requesterTranscript = payload; },
+    },
+    deferReply: async () => {},
+    editReply: async (value) => { reply = value; },
+    message: { edit: async () => { removedComponents = true; } },
+  };
+
+  await handleTicketButton(interaction);
+
+  assert.equal(permissionEdits[0][0], ownerId);
+  assert.equal(permissionEdits[0][1].ViewChannel, false);
+  assert.equal(permissionEdits[0][1].SendMessages, false);
+  assert.equal(permissionEdits[1][0], supportRoleId);
+  assert.equal(permissionEdits[1][1].ViewChannel, true);
+  assert.equal(permissionEdits[1][1].ReadMessageHistory, true);
+  assert.equal(topic, `wolf-ticket:closed:${ownerId}:${supportRoleId}`);
+  assert.equal(channelName, "geschlossen-ticket-member");
+  assert.equal(staffTranscript.files[0].name, `ticket-${interaction.channel.id}-transcript.html`);
+  assert.equal(requesterTranscript.files[0].name, staffTranscript.files[0].name);
+  assert.equal(removedComponents, true);
+  assert.match(reply, /geschlossen/);
+  assert.match(reply, /per DM/);
+});
+
+test("ticket transcript escapes message HTML and marks omitted history", () => {
+  const html = renderTranscriptHtml(
+    "ticket <member>",
+    [{
+      createdTimestamp: 1,
+      content: "<script>alert(1)</script>",
+      author: { id: "123", username: "Mitglied" },
+      attachments: new Map(),
+      embeds: [],
+    }],
+    "Ältere Nachrichten wurden ausgelassen.",
+  );
+
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.match(html, /Ältere Nachrichten wurden ausgelassen/);
+});
+
+test("ticket transcript fetch is capped at 1000 messages and detects older history", async () => {
+  let fetchCount = 0;
+  const channel = {
+    messages: {
+      fetch: async ({ limit }) => {
+        fetchCount += 1;
+        const pageSize = fetchCount <= 10 ? limit : 1;
+        return new Map(Array.from({ length: pageSize }, (_, index) => {
+          const sequence = (fetchCount - 1) * 100 + index;
+          const message = {
+            id: String(sequence + 1),
+            createdTimestamp: sequence,
+          };
+          return [message.id, message];
+        }));
+      },
+    },
+  };
+
+  const history = await fetchTicketHistory(channel);
+
+  assert.equal(history.messages.length, 1000);
+  assert.equal(history.hasOlderMessages, true);
+  assert.equal(fetchCount, 11);
+});
+
+test("large ticket transcripts stay within the Discord attachment size limit", () => {
+  const messages = Array.from({ length: 1000 }, (_, index) => ({
+    createdTimestamp: index,
+    content: "x".repeat(9000),
+    author: { id: String(index), username: "Mitglied" },
+    attachments: new Map(),
+    embeds: [],
+  }));
+
+  const transcript = createTranscriptBuffer("ticket-large", messages, false);
+
+  assert.equal(transcript.truncated, true);
+  assert.ok(transcript.buffer.byteLength <= 8 * 1024 * 1024);
+  assert.match(transcript.buffer.toString("utf8"), /Dateigröße/);
+});
+
+test("module activation is stored per guild and toggles do not overwrite other modules", async () => {
+  const guildId = "15345678901234567";
+
+  await databaseModule.setGuildModuleEnabled(guildId, "welcome", false);
+  await databaseModule.setGuildModuleEnabled(guildId, "logging", false);
+  await databaseModule.setGuildModuleEnabled(guildId, "moderation", false);
+  await databaseModule.setGuildModuleEnabled(guildId, "welcome", true);
+
+  assert.deepEqual((await databaseModule.getGuildSettings(guildId)).modules, {
+    welcome: true,
+    logging: false,
+    moderation: false,
+  });
+});
+
+test("moderation role access overrides command permissions only when roles are configured", () => {
+  assert.equal(isModerationAccessAllowed({
+    isGuildOwner: false,
+    isAdministrator: false,
+    memberRoleIds: ["role-moderator"],
+    configuredRoleIds: ["role-moderator"],
+    fallbackPermissionRequired: true,
+    fallbackPermissionGranted: false,
+  }), true);
+  assert.equal(isModerationAccessAllowed({
+    isGuildOwner: false,
+    isAdministrator: false,
+    memberRoleIds: ["role-member"],
+    configuredRoleIds: ["role-moderator"],
+    fallbackPermissionRequired: true,
+    fallbackPermissionGranted: true,
+  }), false);
+  assert.equal(isModerationAccessAllowed({
+    isGuildOwner: true,
+    isAdministrator: false,
+    memberRoleIds: [],
+    configuredRoleIds: ["role-moderator"],
+    fallbackPermissionRequired: true,
+    fallbackPermissionGranted: false,
+  }), true);
+  assert.equal(isModerationAccessAllowed({
+    isGuildOwner: false,
+    isAdministrator: false,
+    memberRoleIds: [],
+    configuredRoleIds: [],
+    fallbackPermissionRequired: true,
+    fallbackPermissionGranted: true,
+  }), true);
+  assert.equal(isModerationAccessAllowed({
+    isGuildOwner: false,
+    isAdministrator: false,
+    memberRoleIds: ["role-moderator", "role-protected"],
+    configuredRoleIds: ["role-moderator"],
+    fallbackPermissionRequired: true,
+    fallbackPermissionGranted: true,
+  }), true);
+  assert.equal(isModerationAccessAllowed({
+    isGuildOwner: false,
+    isAdministrator: true,
+    memberRoleIds: ["role-protected"],
+    configuredRoleIds: [],
+    fallbackPermissionRequired: true,
+    fallbackPermissionGranted: false,
+  }), true);
+});
+
+test("moderation blacklist protects targets without blocking them from using commands", () => {
+  const protectedMember = {
+    roles: {
+      cache: new Map([["role-protected", {}]]),
+    },
+  };
+  const regularMember = {
+    roles: {
+      cache: new Map([["role-member", {}]]),
+    },
+  };
+
+  assert.equal(isModerationTargetBlacklisted(protectedMember, ["role-protected"]), true);
+  assert.equal(isModerationTargetBlacklisted(regularMember, ["role-protected"]), false);
+  assert.equal(isModerationTargetBlacklisted(null, ["role-protected"]), false);
+});
+
+test("moderation permissions group remaining commands and preserve legacy role settings", () => {
+  assert.deepEqual(getModerationPermissionRoleIds({ ban: ["role-ban"] }, "banlist"), ["role-ban"]);
+  assert.deepEqual(getModerationPermissionRoleIds({ warnings: ["role-logs"] }, "warnings"), ["role-logs"]);
+  assert.deepEqual(
+    getModerationPermissionRoleIds({ banlist: ["role-a"], clear: ["role-b"], unban: ["role-a"] }, "unban"),
+    ["role-a"],
+  );
+  assert.deepEqual(getModerationPermissionRoleIds({ clear: ["role-clear"] }, "clear"), []);
+  assert.deepEqual(getModerationPermissionRoleIds({}, "report"), []);
 });
 
 test("status checks calculate rolling availability and open or resolve incidents", async () => {
@@ -284,6 +579,60 @@ test("warnings are persisted per server and user", async () => {
   assert.equal(warning.moderatorId, "62345678901234567");
   assert.ok(warning.createdAt);
   assert.deepEqual(await databaseModule.getWarnings("42345678901234567", "72345678901234567"), []);
+});
+
+test("warning automation triggers once at its recent-warning threshold", async () => {
+  const guildId = "43345678901234567";
+  const userId = "53345678901234567";
+  await databaseModule.saveGuildModerationSettings(guildId, {
+    minimum_warnings: 2,
+    warning_window_days: 30,
+    warning_action: "mute",
+    mute_duration_minutes: 10,
+    temporary_ban_hours: 24,
+  });
+  databaseModule.database.prepare(`
+    INSERT INTO warnings (guild_id, user_id, moderator_id, reason, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(guildId, userId, "63345678901234567", "Expired warning", "2000-01-01 00:00:00");
+
+  const warning = {
+    guildId,
+    userId,
+    moderatorId: "63345678901234567",
+    reason: "Threshold test",
+  };
+  const first = await databaseModule.storeWarning(warning);
+  const second = await databaseModule.storeWarning(warning);
+  const third = await databaseModule.storeWarning(warning);
+
+  assert.deepEqual(first, { warningCount: 1, escalation: null });
+  assert.deepEqual(second, {
+    warningCount: 2,
+    escalation: {
+      action: "mute",
+      mute_duration_minutes: 10,
+      temporary_ban_hours: 24,
+    },
+  });
+  assert.deepEqual(third, { warningCount: 3, escalation: null });
+});
+
+test("temporary bans remain scheduled until they are explicitly removed", async () => {
+  const guildId = "44345678901234567";
+  const userId = "54345678901234567";
+  const expiresAt = Date.now() + 60_000;
+
+  await databaseModule.scheduleTemporaryBan(guildId, userId, expiresAt);
+  const [scheduledBan] = await databaseModule.getDueTemporaryBans(expiresAt);
+  assert.deepEqual({ ...scheduledBan }, {
+    guildId,
+    userId,
+    expiresAt,
+  });
+
+  await databaseModule.removeTemporaryBan(guildId, userId);
+  assert.deepEqual(await databaseModule.getDueTemporaryBans(expiresAt), []);
 });
 
 test("profile preferences persist language, theme, and custom colors", async () => {

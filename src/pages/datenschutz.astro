@@ -116,13 +116,30 @@ import LegalLayout from "../components/LegalLayout.astro";
       sich nach den Einstellungen und Löschungen auf dem betreffenden Server.
     </p>
     <p>
+      Wenn das Meldesystem aktiviert ist, können Mitglieder über den Slash-Command
+      <code>/report</code> andere Nutzer melden. Wolf sendet dabei den Namen und
+      die Discord-Kennung der meldenden Person, die Kennung des gemeldeten Nutzers,
+      die Begründung und den Zeitpunkt an den vom Serveradministrator ausgewählten
+      Discord-Kanal. Diese Meldungen werden nicht zusätzlich in der Wolf-Datenbank
+      gespeichert; ihre Aufbewahrung richtet sich nach den Einstellungen und
+      Löschungen auf dem betreffenden Server.
+    </p>
+    <p>
       Serverinhaber und Administratoren entscheiden über Aktivierung,
-      Zweck und Zielkanal des Loggings. Sie müssen die betroffenen Mitglieder
+      Zweck und Zielkanal von Logging und Meldesystem. Sie müssen die betroffenen Mitglieder
       über die Verarbeitung informieren, eine geeignete Rechtsgrundlage
-      sicherstellen, Zugriffe auf Logging-Kanäle beschränken und angemessene
+      sicherstellen, Zugriffe auf Logging- und Meldungskanäle beschränken und angemessene
       Löschfristen festlegen. Je nach konkretem Einsatz kann außerdem eine
       Vereinbarung zur Auftragsverarbeitung erforderlich sein; diese Erklärung
       ersetzt keine solche Vereinbarung.
+    </p>
+    <p>
+      Bei geschlossenen Tickets erstellt Wolf ein HTML-Transcript der letzten
+      höchstens 1.000 Nachrichten. Eine Kopie wird im geschlossenen Discord-
+      Ticketkanal für das Support-Team hinterlegt; eine weitere wird per Discord-DM
+      an den Ticket-Ersteller gesendet. Discord verarbeitet und speichert diese
+      Dateien nach den eigenen Bedingungen. Bei sehr großen Transcript-Dateien
+      können ältere Nachrichten zusätzlich ausgelassen werden.
     </p>
     <p>
       Servereinstellungen, Verwarnungen und Profilangaben haben derzeit keine

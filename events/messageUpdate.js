@@ -16,6 +16,7 @@ module.exports = {
 
     try {
       const settings = await getGuildSettings(newMessage.guild.id);
+      if (settings.modules?.logging === false) return;
       await sendGuildLog(newMessage.guild, settings.logChannelId, {
         title: "Nachricht bearbeitet",
         description: [

@@ -1,18 +1,23 @@
 const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits } = require("discord.js");
-const { getWarnings, isCommandEnabled } = require("../utils/api");
+const { getModerationCommandAccess, getWarnings } = require("../utils/api");
 
 module.exports = {
   data: new SlashCommandBuilder()
     .setName("warnings")
     .setDescription("Zeigt die gespeicherten Verwarnungen eines Nutzers")
     .addUserOption((option) => option.setName("user").setDescription("Nutzer, dessen Verwarnungen angezeigt werden").setRequired(true))
-    .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers),
+    .setDefaultMemberPermissions(null),
 
   async execute(interaction) {
-    if (!await isCommandEnabled(interaction.guild.id, "warnings")) {
+    const access = await getModerationCommandAccess(
+      interaction,
+      "warnings",
+      PermissionFlagsBits.KickMembers,
+    );
+    if (!access.enabled) {
       return interaction.reply({ content: "Das Moderations-Modul ist auf diesem Server deaktiviert.", ephemeral: true });
     }
-    if (!interaction.member.permissions.has(PermissionFlagsBits.KickMembers)) {
+    if (!access.authorized) {
       return interaction.reply({ content: "Du hast keine Berechtigung für diesen Befehl.", ephemeral: true });
     }
 

@@ -1,16 +1,24 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require("discord.js");
-const { isCommandEnabled } = require("../utils/api");
+const { getModerationCommandAccess } = require("../utils/api");
 
 module.exports = {
   data: new SlashCommandBuilder()
     .setName("unban")
     .setDescription("Hebt einen Bann über eine Discord-ID auf")
     .addStringOption((option) => option.setName("user_id").setDescription("Discord-ID des Nutzers").setRequired(true))
-    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers),
+    .setDefaultMemberPermissions(null),
 
   async execute(interaction) {
-    if (!await isCommandEnabled(interaction.guild.id, "unban")) {
+    const access = await getModerationCommandAccess(
+      interaction,
+      "unban",
+      PermissionFlagsBits.BanMembers,
+    );
+    if (!access.enabled) {
       return interaction.reply({ content: "Das Moderations-Modul ist deaktiviert.", ephemeral: true });
+    }
+    if (!access.authorized) {
+      return interaction.reply({ content: "Du hast keine Berechtigung für diesen Befehl.", ephemeral: true });
     }
     const userId = interaction.options.getString("user_id").trim();
     if (!/^\d{16,20}$/.test(userId)) {

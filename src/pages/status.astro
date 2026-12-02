@@ -1,31 +1,5 @@
 ---
-import { getStatusSnapshot } from "../lib/server/db.mjs";
-import { statusServices } from "../lib/status.mjs";
-
-const snapshot = await getStatusSnapshot();
-const serviceNames = Object.fromEntries(statusServices.map(({ id, name }) => [id, name]));
-const statusText = {
-  operational: "Läuft",
-  outage: "Störung",
-  unknown: "Keine aktuellen Messdaten · Monitor prüfen",
-};
-const overallText = {
-  operational: "Alle Systeme betriebsbereit",
-  outage: "Aktuelle Störung",
-  unknown: "Status wird ermittelt",
-};
-const formatAvailability = (availability) =>
-  availability === null
-    ? "—"
-    : `${new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(availability)} %`;
-const formatDate = (timestamp) =>
-  new Intl.DateTimeFormat("de-DE", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(timestamp);
-const affectedServices = snapshot.services.filter((service) => service.status === "outage");
-const activeIncidents = snapshot.incidents.filter((incident) => incident.resolvedAt === null);
-const currentAffectedServices = affectedServices.map((service) => service.name);
+const statusUrl = "https://wolf.upcore.app/status/wolf";
 ---
 
 <!doctype html>
@@ -33,320 +7,116 @@ const currentAffectedServices = affectedServices.map((service) => service.name);
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#111216" />
-    <meta name="description" content="Live-Status und Verfügbarkeit von Wolf-Website, Dashboard und Discord-Bot." />
+    <meta name="theme-color" content="#101116" />
+    <meta name="description" content="Live-Status von Wolf Website, Dashboard und Discord-Bot." />
     <link rel="icon" type="image/png" href="/wolf-icon.png" />
     <title>Systemstatus — Wolf</title>
   </head>
   <body>
-    <main class="status-page" data-status-page>
+    <main class="status-page">
       <header class="topbar">
-        <a class="brand" href="/"><img src="/wolf-icon.png" alt="" />WOLF<span>.</span></a>
-        <a class="status-site-link" href="/">Zur Website <span aria-hidden="true">↗</span></a>
+        <a class="brand" href="/">
+          <img src="/wolf-icon.png" alt="" />
+          <span>WOLF<span class="brand-dot">.</span></span>
+        </a>
+        <nav aria-label="Wolf-Navigation">
+          <a href="/">Website <span aria-hidden="true">↗</span></a>
+          <a href="/dashboard">Dashboard <span aria-hidden="true">↗</span></a>
+          <a href="https://discord.gg/GhKNTaJWbb" target="_blank" rel="noopener noreferrer">
+            Support <span aria-hidden="true">↗</span>
+          </a>
+        </nav>
       </header>
 
-      <div class:list={["overall", snapshot.status]} data-overall>
-        <span class="overall-indicator" aria-hidden="true"></span>
-        <div>
-          <strong data-overall-label>{overallText[snapshot.status]}</strong>
-          <small data-overall-affected>{currentAffectedServices.length ? `Betroffen: ${currentAffectedServices.join(", ")}` : ""}</small>
-          <small data-overall-updated>Zuletzt aktualisiert: {formatDate(snapshot.checkedAt)}</small>
-        </div>
-      </div>
-
-      <section class="section">
-        <div class="section-heading">
+      <section class="status-content" aria-labelledby="status-title">
+        <div class="status-heading">
           <div>
             <div class="eyebrow">WOLF SERVICES</div>
-            <h1>Systemstatus</h1>
+            <h1 id="status-title">Systemstatus</h1>
           </div>
-          <span class="refresh-indicator"><i></i> Aktualisiert automatisch</span>
-        </div>
-        <div class="history-legend" aria-label="Legende des Messverlaufs">
-          <span><i class="legend-up"></i>Erreichbar</span>
-          <span><i class="legend-down"></i>Störung</span>
-          <span><i class="legend-unknown"></i>Keine aktuelle Messung</span>
+          <a class="upcore-link" href={statusUrl} target="_blank" rel="noopener noreferrer">
+            Direkt bei Upcore öffnen <span aria-hidden="true">↗</span>
+          </a>
         </div>
 
-        <div class="service-list">
-          {snapshot.services.map((service) => (
-            <article class="service-card" data-service={service.id}>
-              <div class="service-main">
-                <span class:list={["service-dot", service.status]} data-service-dot></span>
-                <div class="service-copy">
-                  <h2>{service.name}</h2>
-                  <p>{service.description}</p>
-                </div>
-                <span class:list={["service-state", service.status]} data-service-state>
-                  {statusText[service.status]}
-                </span>
-              </div>
-              <div class="service-meta">
-                <div>
-                  <small>Verfügbarkeit (30 Tage)</small>
-                  <strong data-availability>{formatAvailability(service.availability)}</strong>
-                  <small data-sample-count>{service.sampleCount} Messungen</small>
-                </div>
-                <div>
-                  <small>Letzte Messung</small>
-                  <strong data-checked-at>{service.checkedAt ? formatDate(service.checkedAt) : "Noch keine Messung"}</strong>
-                </div>
-                <div>
-                  <small>Antwortzeit</small>
-                  <strong data-latency>{service.latencyMs === null ? "—" : `${service.latencyMs} ms`}</strong>
-                </div>
-              </div>
-              <div class="history" aria-label="Letzte 30 Messungen">
-                {Array.from({ length: 30 }, (_, index) => {
-                  const sample = service.history[index];
-                  return (
-                    <span
-                      class:list={["history-sample", {
-                        up: sample === true,
-                        down: sample === false,
-                        unknown: sample === null,
-                      }]}
-                      title={sample === null ? "Keine aktuelle Messung" : sample ? "Erreichbar" : "Nicht erreichbar"}
-                    ></span>
-                  );
-                })}
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section class="section incident-section">
-        <div class="section-heading incident-heading">
-          <div>
-            <div class="eyebrow">VERLAUF</div>
-            <h2>Störungen</h2>
-          </div>
-        </div>
-        <div class="incident-list" data-incidents>
-          {activeIncidents.length ? activeIncidents.map((incident) => (
-            <article class="incident active">
-              <span class="incident-icon" aria-hidden="true">!</span>
-              <div>
-                <strong>Störung · {serviceNames[incident.serviceId] || incident.serviceId}</strong>
-                <p>Seit {formatDate(incident.startedAt)} wird dieser Dienst als nicht erreichbar gemeldet.</p>
-              </div>
-            </article>
-          )) : snapshot.incidents.length ? snapshot.incidents.map((incident) => (
-            <article class="incident resolved">
-              <span class="incident-icon" aria-hidden="true">✓</span>
-              <div>
-                <strong>Behoben · {serviceNames[incident.serviceId] || incident.serviceId}</strong>
-                <p>{formatDate(incident.startedAt)} – {formatDate(incident.resolvedAt)}</p>
-              </div>
-            </article>
-          )) : (
-            <div class="empty-incidents" data-empty-incidents>
-              <span aria-hidden="true">✓</span>
-              <p>Bisher wurden keine Störungen aufgezeichnet.</p>
-            </div>
-          )}
-        </div>
+        <iframe
+          class="status-frame"
+          src={statusUrl}
+          title="Live-Systemstatus von Wolf bei Upcore"
+          loading="eager"
+          referrerpolicy="no-referrer"
+        >
+          <p>
+            Der Statusmonitor konnte nicht eingebettet werden.
+            <a href={statusUrl} target="_blank" rel="noopener noreferrer">Öffne ihn direkt bei Upcore.</a>
+          </p>
+        </iframe>
       </section>
 
       <footer>
-        Die Verfügbarkeit basiert auf Messungen der letzten 30 Tage.
-        <span> · </span>
-        <a href="/">Wolf Dashboard</a>
-        <span> · </span>
         <a href="/impressum">Impressum</a>
-        <span> · </span>
         <a href="/datenschutz">Datenschutz</a>
-        <span> · </span>
-        <a href="/nutzungsbedingungen">Nutzungsbedingungen</a>
       </footer>
     </main>
   </body>
 </html>
 
-<script>
-  const page = document.querySelector("[data-status-page]");
-  const statusLabels = {
-    operational: "Läuft",
-    outage: "Störung",
-    unknown: "Keine aktuellen Messdaten · Monitor prüfen",
-  };
-  const overallLabels = {
-    operational: "Alle Systeme betriebsbereit",
-    outage: "Aktuelle Störung",
-    unknown: "Status wird ermittelt",
-  };
-  const dateFormatter = new Intl.DateTimeFormat("de-DE", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-  const serviceNames = Object.fromEntries(
-    [...page.querySelectorAll("[data-service]")].map((card) => [
-      card.dataset.service,
-      card.querySelector(".service-copy h2").textContent,
-    ]),
-  );
-  const numberFormatter = new Intl.NumberFormat("de-DE", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-
-  async function refreshStatus() {
-    try {
-      const response = await fetch("/api/status", { cache: "no-store" });
-      if (!response.ok) throw new Error(`Statusabfrage fehlgeschlagen (HTTP ${response.status}).`);
-      const snapshot = await response.json();
-
-      const overall = page.querySelector("[data-overall]");
-      overall.className = `overall ${snapshot.status}`;
-      overall.querySelector("[data-overall-label]").textContent = overallLabels[snapshot.status];
-      const affected = snapshot.services
-        .filter((service) => service.status === "outage")
-        .map((service) => serviceNames[service.id]);
-      overall.querySelector("[data-overall-affected]").textContent =
-        affected.length ? `Betroffen: ${affected.join(", ")}` : "";
-      overall.querySelector("[data-overall-updated]").textContent =
-        `Zuletzt aktualisiert: ${dateFormatter.format(snapshot.checkedAt)}`;
-
-      for (const service of snapshot.services) {
-        const card = page.querySelector(`[data-service="${service.id}"]`);
-        const state = card.querySelector("[data-service-state]");
-        const dot = card.querySelector("[data-service-dot]");
-        state.className = `service-state ${service.status}`;
-        state.textContent = statusLabels[service.status];
-        dot.className = `service-dot ${service.status}`;
-        card.querySelector("[data-availability]").textContent =
-          service.availability === null ? "—" : `${numberFormatter.format(service.availability)} %`;
-        card.querySelector("[data-sample-count]").textContent = `${service.sampleCount} Messungen`;
-        card.querySelector("[data-checked-at]").textContent = service.checkedAt
-          ? dateFormatter.format(service.checkedAt)
-          : "Noch keine Messung";
-        card.querySelector("[data-latency]").textContent =
-          service.latencyMs === null ? "—" : `${service.latencyMs} ms`;
-        card.querySelector(".history").replaceChildren(...service.history.map((up) => {
-          const sample = document.createElement("span");
-          sample.className = `history-sample ${up === null ? "unknown" : up ? "up" : "down"}`;
-          sample.title = up === null ? "Keine aktuelle Messung" : up ? "Erreichbar" : "Nicht erreichbar";
-          return sample;
-        }));
-      }
-
-      const incidents = page.querySelector("[data-incidents]");
-      const activeIncidents = snapshot.incidents.filter((incident) => incident.resolvedAt === null);
-      const displayedIncidents = activeIncidents.length
-        ? activeIncidents
-        : snapshot.incidents.slice(0, 5);
-      if (!displayedIncidents.length) {
-        const empty = document.createElement("div");
-        empty.className = "empty-incidents";
-        const icon = document.createElement("span");
-        icon.textContent = "✓";
-        icon.setAttribute("aria-hidden", "true");
-        const message = document.createElement("p");
-        message.textContent = "Bisher wurden keine Störungen aufgezeichnet.";
-        empty.append(icon, message);
-        incidents.replaceChildren(empty);
-      } else {
-        incidents.replaceChildren(...displayedIncidents.map((incident) => {
-          const item = document.createElement("article");
-          item.className = `incident ${incident.resolvedAt === null ? "active" : "resolved"}`;
-          const icon = document.createElement("span");
-          icon.className = "incident-icon";
-          icon.textContent = incident.resolvedAt === null ? "!" : "✓";
-          icon.setAttribute("aria-hidden", "true");
-          const details = document.createElement("div");
-          const title = document.createElement("strong");
-          title.textContent = `${incident.resolvedAt === null ? "Störung" : "Behoben"} · ${serviceNames[incident.serviceId] || incident.serviceId}`;
-          const description = document.createElement("p");
-          description.textContent = incident.resolvedAt === null
-            ? `Seit ${dateFormatter.format(incident.startedAt)} wird dieser Dienst als nicht erreichbar gemeldet.`
-            : `${dateFormatter.format(incident.startedAt)} – ${dateFormatter.format(incident.resolvedAt)}`;
-          details.append(title, description);
-          item.append(icon, details);
-          return item;
-        }));
-      }
-    } catch (error) {
-      console.error("[Statusseite] Status konnte nicht aktualisiert werden:", error);
-    }
-  }
-
-  window.setInterval(refreshStatus, 30_000);
-</script>
-
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(html) { min-width: 320px; background: #111216; color-scheme: dark; }
-  :global(body) { margin: 0; color: #eeeef2; background: #111216; font: 14px/1.5 Inter, ui-sans-serif, system-ui, sans-serif; }
+  :global(html) { min-width: 320px; background: #101116; color-scheme: dark; }
+  :global(body) {
+    margin: 0;
+    color: #eeedf3;
+    background: #101116;
+    font: 14px/1.5 Inter, ui-sans-serif, system-ui, sans-serif;
+  }
   :global(a) { color: inherit; text-decoration: none; }
-  .status-page { width: min(940px, calc(100% - 36px)); margin: 0 auto; }
-  .topbar { height: 66px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #2b2c32; }
-  .brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 850; letter-spacing: .04em; }
+  .status-page { width: min(1120px, calc(100% - 36px)); margin: 0 auto; }
+  .topbar {
+    min-height: 68px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    border-bottom: 1px solid #292a32;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 800; letter-spacing: .04em; }
   .brand img { width: 30px; height: 30px; border: 1px solid #725cbd; border-radius: 9px; object-fit: cover; }
-  .brand span { color: #a68aff; }
-  .status-site-link { padding: 7px 10px; border: 1px solid #383941; border-radius: 6px; color: #d3d2d9; font-size: 10px; font-weight: 650; }
-  .status-site-link:hover { border-color: #7961bb; }
-  .overall { display: flex; align-items: center; gap: 13px; margin: 24px 0 34px; padding: 16px; border: 1px solid #286043; border-radius: 9px; background: #15241d; }
-  .overall.outage { border-color: #853644; background: #25171b; }
-  .overall.unknown { border-color: #75603b; background: #241f16; }
-  .overall-indicator, .service-dot { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; background: #2ac77a; box-shadow: 0 0 10px #24ae693d; }
-  .outage .overall-indicator, .service-dot.outage { background: #ff5268; box-shadow: 0 0 10px #ff52684a; }
-  .unknown .overall-indicator, .service-dot.unknown { background: #d6a64c; box-shadow: 0 0 10px #d6a64c4a; }
-  .overall strong, .overall small { display: block; }
-  .overall strong { font-size: 13px; }
-  .overall small { margin-top: 2px; color: #93949e; font-size: 10px; }
-  .section { margin-bottom: 38px; }
-  .section-heading { display: flex; align-items: end; justify-content: space-between; margin-bottom: 14px; }
-  .eyebrow { color: #8f8e9b; font-size: 9px; font-weight: 750; letter-spacing: .15em; }
-  h1, .section-heading h2 { margin: 4px 0 0; font-size: 21px; letter-spacing: -.025em; }
-  .refresh-indicator { color: #8d8e98; font-size: 9px; }
-  .refresh-indicator i { width: 6px; height: 6px; display: inline-block; margin-right: 5px; border-radius: 50%; background: #37c982; }
-  .history-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: -4px 0 12px; color: #8d8e98; font-size: 9px; }
-  .history-legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .history-legend i { width: 7px; height: 7px; border-radius: 2px; background: #2cb876; }
-  .history-legend .legend-down { background: #ed5365; }
-  .history-legend .legend-unknown { background: #373840; }
-  .service-list { display: grid; gap: 10px; }
-  .service-card { padding: 15px 16px 12px; border: 1px solid #2b2c32; border-radius: 9px; background: #191a1f; }
-  .service-main { display: flex; align-items: center; gap: 11px; }
-  .service-copy { min-width: 0; flex: 1; }
-  .service-copy h2 { margin: 0; font-size: 13px; }
-  .service-copy p { margin: 2px 0 0; color: #92939d; font-size: 10px; }
-  .service-state { color: #39ce83; font-size: 10px; font-weight: 650; }
-  .service-state.outage { color: #ff6575; }
-  .service-state.unknown { color: #e4b85e; }
-  .service-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 15px 0 10px 21px; }
-  .service-meta small, .service-meta strong { display: block; }
-  .service-meta small { color: #82838d; font-size: 9px; }
-  .service-meta strong { margin-top: 2px; color: #dedee4; font-size: 10px; font-weight: 600; }
-  .history { display: flex; gap: 3px; height: 12px; margin-left: 21px; }
-  .history-sample { min-width: 2px; flex: 1; border-radius: 2px; background: #373840; }
-  .history-sample.up { background: #2cb876; }
-  .history-sample.down { background: #ed5365; }
-  .history-sample.unknown { background: #373840; }
-  .incident-section { margin-top: 42px; }
-  .incident-heading { margin-bottom: 12px; }
-  .incident-list { display: grid; gap: 8px; }
-  .incident { display: flex; align-items: flex-start; gap: 11px; padding: 12px; border: 1px solid #315740; border-radius: 8px; background: #18251d; }
-  .incident.active { border-color: #853644; background: #25171b; }
-  .incident-icon { width: 19px; height: 19px; display: grid; flex: 0 0 19px; place-items: center; border: 1px solid #388657; border-radius: 50%; color: #61d99a; font-size: 11px; font-weight: 800; }
-  .incident.active .incident-icon { border-color: #bd4051; color: #ff6575; }
-  .incident strong { font-size: 11px; }
-  .incident p { margin: 3px 0 0; color: #9c9ba5; font-size: 10px; }
-  .empty-incidents { display: flex; align-items: center; gap: 9px; padding: 13px; border: 1px solid #2b2c32; border-radius: 8px; color: #9b9ba5; background: #191a1f; font-size: 10px; }
-  .empty-incidents span { color: #45ce87; }
-  .empty-incidents p { margin: 0; }
-  footer { padding: 17px 0 24px; border-top: 1px solid #2b2c32; color: #81828c; font-size: 9px; }
-  footer span { color: #53545d; }
-  footer a { color: #b6a1f3; white-space: nowrap; }
+  .brand-dot { color: #a68aff; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  nav a, .upcore-link {
+    padding: 8px 11px;
+    border: 1px solid #34353e;
+    border-radius: 7px;
+    color: #d7d4df;
+    background: #17181f;
+    font-size: 11px;
+    font-weight: 650;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+  nav a:hover, .upcore-link:hover { border-color: #7961bb; background: #1d1b27; }
+  .status-content { padding: 26px 0 20px; }
+  .status-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+  .eyebrow { color: #9994aa; font-size: 9px; font-weight: 750; letter-spacing: .15em; }
+  h1 { margin: 4px 0 0; font-size: 24px; letter-spacing: -.035em; }
+  .upcore-link { white-space: nowrap; }
+  .status-frame {
+    display: block;
+    width: 100%;
+    min-height: 820px;
+    height: calc(100vh - 180px);
+    border: 1px solid #292a32;
+    border-radius: 11px;
+    background: #111216;
+  }
+  footer { display: flex; gap: 16px; padding: 0 0 24px; color: #8d8e98; font-size: 10px; }
+  footer a:hover { color: #d7d4df; }
   @media (max-width: 560px) {
-    .status-page { width: min(100% - 24px, 940px); }
-    .overall { margin: 18px 0 27px; padding: 13px; }
-    .section-heading { align-items: flex-start; gap: 10px; }
-    .refresh-indicator { padding-top: 4px; white-space: nowrap; }
-    .service-card { padding: 13px 11px 10px; }
-    .service-meta { gap: 6px; margin-left: 0; }
-    .service-meta strong { font-size: 9px; }
-    .history { margin-left: 0; }
+    .status-page { width: min(100% - 24px, 1120px); }
+    .topbar { align-items: flex-start; flex-direction: column; padding: 14px 0; }
+    nav { width: 100%; }
+    nav a { flex: 1; text-align: center; }
+    .status-heading { align-items: flex-start; flex-direction: column; }
+    .status-frame { min-height: 760px; height: 78vh; }
   }
 </style>

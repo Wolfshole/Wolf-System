@@ -13,13 +13,15 @@ module.exports = {
       return;
     }
 
-    await sendGuildLog(member.guild, settings?.logChannelId, {
-      title: "Mitglied beigetreten",
-      description: `**Mitglied:** ${member.user.tag} (${member.id})`,
-      color: 0x62bd8b,
-    });
+    if (settings?.modules?.logging !== false) {
+      await sendGuildLog(member.guild, settings?.logChannelId, {
+        title: "Mitglied beigetreten",
+        description: `**Mitglied:** ${member.user.tag} (${member.id})`,
+        color: 0x62bd8b,
+      });
+    }
 
-    if (!settings?.welcomeEnabled) return;
+    if (settings?.modules?.welcome === false) return;
     if (!settings.welcomeChannel) {
       console.warn(`[Welcome] Kein Kanal für Server ${member.guild.id} konfiguriert.`);
       return;

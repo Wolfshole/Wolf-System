@@ -3,17 +3,166 @@ const {
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
+  AttachmentBuilder,
   PermissionFlagsBits,
 } = require("discord.js");
 const { getGuildSettings } = require("./api");
 
 const ticketCreationLocks = new Set();
+const MAX_TRANSCRIPT_MESSAGES = 1000;
+const MAX_TRANSCRIPT_BYTES = 8 * 1024 * 1024;
 const ticketPermissions = [
   PermissionFlagsBits.ViewChannel,
   PermissionFlagsBits.SendMessages,
   PermissionFlagsBits.ReadMessageHistory,
   PermissionFlagsBits.AttachFiles,
 ];
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+function safeAttachmentUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderTranscriptHtml(channelName, messages, truncationNotice = "") {
+  const messageHtml = messages.map((message) => {
+    const authorName = message.member?.displayName || message.author?.username || "Unbekannt";
+    const authorId = message.author?.id || message.webhookId || "";
+    const timestamp = new Date(message.createdTimestamp).toISOString();
+    const content = escapeHtml(message.content || "");
+    const attachments = [...(message.attachments?.values() || [])]
+      .map((attachment) => {
+        const url = safeAttachmentUrl(attachment.url);
+        if (!url) return "";
+        return `<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(attachment.name || "Datei")}</a></li>`;
+      })
+      .filter(Boolean)
+      .join("");
+    const embeds = (message.embeds || []).map((embed) => {
+      const fields = (embed.fields || []).map((field) =>
+        `<p><strong>${escapeHtml(field.name)}</strong><br>${escapeHtml(field.value)}</p>`,
+      ).join("");
+      const details = [embed.title, embed.description]
+        .filter(Boolean)
+        .map((value) => `<p>${escapeHtml(value)}</p>`)
+        .join("");
+      return details || fields
+        ? `<div class="embed">${details}${fields}</div>`
+        : "";
+    }).join("");
+
+    return `<article><header><strong>${escapeHtml(authorName)}</strong>${authorId ? ` <code>${escapeHtml(authorId)}</code>` : ""}<time datetime="${escapeHtml(timestamp)}">${escapeHtml(timestamp)}</time></header>${content ? `<pre>${content}</pre>` : ""}${attachments ? `<ul>${attachments}</ul>` : ""}${embeds}</article>`;
+  }).join("\n");
+  const notice = truncationNotice
+    ? `<p class="notice">${escapeHtml(truncationNotice)}</p>`
+    : "";
+
+  return `<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ticket-Transcript: ${escapeHtml(channelName)}</title>
+  <style>
+    body{margin:0;padding:24px;color:#e8e8ed;background:#111217;font:14px/1.6 system-ui,sans-serif}
+    main{max-width:900px;margin:0 auto}
+    h1{font-size:22px}
+    article{margin:12px 0;padding:14px;border:1px solid #30313b;border-radius:8px;background:#191a22}
+    header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;color:#b9b8c5}
+    time{margin-left:auto;font-size:12px}
+    pre{margin:10px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+    code{font-size:12px}
+    a{color:#b69aff}
+    .embed{margin-top:10px;padding:8px 12px;border-left:3px solid #8e73d8;background:#14151b}
+    .notice{padding:10px;border:1px solid #806328;border-radius:6px;background:#292116;color:#f0d48e}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ticket-Transcript: ${escapeHtml(channelName)}</h1>
+    ${notice}
+    ${messageHtml || "<p>Keine Nachrichten im Ticket.</p>"}
+  </main>
+</body>
+</html>`;
+}
+
+async function fetchTicketHistory(channel) {
+  const messages = [];
+  let before;
+
+  while (messages.length < MAX_TRANSCRIPT_MESSAGES) {
+    const limit = Math.min(100, MAX_TRANSCRIPT_MESSAGES - messages.length);
+    const page = await channel.messages.fetch({
+      limit,
+      ...(before ? { before } : {}),
+    });
+    const pageMessages = [...page.values()];
+    if (pageMessages.length === 0) break;
+    messages.push(...pageMessages);
+    before = pageMessages[pageMessages.length - 1].id;
+    if (pageMessages.length < limit) break;
+  }
+
+  let hasOlderMessages = false;
+  if (messages.length === MAX_TRANSCRIPT_MESSAGES) {
+    const olderMessages = await channel.messages.fetch({ limit: 1, before });
+    hasOlderMessages = olderMessages.size > 0;
+  }
+
+  messages.sort((left, right) => left.createdTimestamp - right.createdTimestamp);
+  return { messages, hasOlderMessages };
+}
+
+function createTranscriptBuffer(channelName, messages, hasOlderMessages) {
+  const historyNotice = hasOlderMessages
+    ? `Nur die letzten ${MAX_TRANSCRIPT_MESSAGES} Nachrichten sind enthalten; ältere Nachrichten wurden ausgelassen.`
+    : "";
+  let buffer = Buffer.from(
+    renderTranscriptHtml(channelName, messages, historyNotice),
+    "utf8",
+  );
+  if (buffer.byteLength <= MAX_TRANSCRIPT_BYTES) {
+    return { buffer, truncated: hasOlderMessages };
+  }
+
+  const sizeNotice = "Ältere Nachrichten wurden ausgelassen, damit das Transcript die Discord-Dateigröße nicht überschreitet.";
+  let low = 1;
+  let high = messages.length;
+  let startIndex = messages.length;
+  while (low <= high) {
+    const candidateIndex = Math.floor((low + high) / 2);
+    const candidate = Buffer.from(
+      renderTranscriptHtml(channelName, messages.slice(candidateIndex), sizeNotice),
+      "utf8",
+    );
+    if (candidate.byteLength <= MAX_TRANSCRIPT_BYTES) {
+      startIndex = candidateIndex;
+      high = candidateIndex - 1;
+    } else {
+      low = candidateIndex + 1;
+    }
+  }
+
+  buffer = Buffer.from(
+    renderTranscriptHtml(channelName, messages.slice(startIndex), sizeNotice),
+    "utf8",
+  );
+  return { buffer, truncated: true };
+}
 
 async function createTicket(interaction, panelId) {
   await interaction.deferReply({ ephemeral: true });
@@ -121,7 +270,7 @@ async function createTicket(interaction, panelId) {
   }
 }
 
-async function archiveTicket(interaction) {
+async function closeTicket(interaction) {
   await interaction.deferReply({ ephemeral: true });
 
   const channel = interaction.channel;
@@ -142,20 +291,64 @@ async function archiveTicket(interaction) {
     return;
   }
 
+  let transcript;
+  try {
+    const history = await fetchTicketHistory(channel);
+    transcript = createTranscriptBuffer(channel.name, history.messages, history.hasOlderMessages);
+  } catch (error) {
+    console.error("[Ticket] Transcript konnte nicht erstellt werden:", error);
+    await interaction.editReply("Das Transcript konnte nicht erstellt werden. Das Ticket blieb offen; bitte prüfe die Bot-Berechtigungen.");
+    return;
+  }
+
+  const transcriptName = `ticket-${channel.id}-transcript.html`;
+  try {
+    await channel.send({
+      content: "HTML-Transcript für das Support-Team.",
+      files: [new AttachmentBuilder(transcript.buffer, { name: transcriptName })],
+      allowedMentions: { parse: [] },
+    });
+  } catch (error) {
+    console.error("[Ticket] Transcript konnte nicht im Ticketkanal gespeichert werden:", error);
+    await interaction.editReply("Das Transcript konnte nicht im Ticketkanal gespeichert werden. Das Ticket blieb offen; prüfe, ob Wolf Dateien senden darf.");
+    return;
+  }
+
+  let transcriptSentToRequester = true;
+  try {
+    await interaction.user.send({
+      content: "Hier ist das HTML-Transcript deines geschlossenen Tickets.",
+      files: [new AttachmentBuilder(transcript.buffer, { name: transcriptName })],
+    });
+  } catch (error) {
+    transcriptSentToRequester = false;
+    console.warn(`[Ticket] Transcript-DM konnte nicht zugestellt werden (${ownerId}):`, error.message);
+  }
+
   await channel.permissionOverwrites.edit(ownerId, {
+    ViewChannel: false,
     SendMessages: false,
+    ReadMessageHistory: false,
     AttachFiles: false,
     AddReactions: false,
   });
   await channel.permissionOverwrites.edit(supportRoleId, {
+    ViewChannel: true,
     SendMessages: false,
+    ReadMessageHistory: true,
     AttachFiles: false,
     AddReactions: false,
   });
   await channel.setTopic(`wolf-ticket:closed:${ownerId}:${supportRoleId}`);
-  await channel.setName(`archiviert-${channel.name}`.slice(0, 100));
+  await channel.setName(`geschlossen-${channel.name}`.slice(0, 100));
   await interaction.message.edit({ components: [] });
-  await interaction.editReply("Das Ticket wurde archiviert und für neue Nachrichten gesperrt.");
+  const deliveryStatus = transcriptSentToRequester
+    ? "Das Transcript wurde dir per DM gesendet."
+    : "Die DM-Zustellung ist fehlgeschlagen; das Team kann das Transcript im geschlossenen Ticket öffnen.";
+  const truncationStatus = transcript.truncated
+    ? " Das Transcript wurde wegen der Nachrichten- oder Dateigrößenbegrenzung gekürzt."
+    : "";
+  await interaction.editReply(`Das Ticket wurde geschlossen. Der Ersteller kann den Kanal nicht mehr sehen; das Team behält den Verlauf. ${deliveryStatus}${truncationStatus}`);
 }
 
 async function handleTicketButton(interaction) {
@@ -168,8 +361,13 @@ async function handleTicketButton(interaction) {
       : null;
     await createTicket(interaction, panelId);
   } else if (interaction.customId === "wolf-ticket:close") {
-    await archiveTicket(interaction);
+    await closeTicket(interaction);
   }
 }
 
-module.exports = { handleTicketButton };
+module.exports = {
+  handleTicketButton,
+  createTranscriptBuffer,
+  fetchTicketHistory,
+  renderTranscriptHtml,
+};

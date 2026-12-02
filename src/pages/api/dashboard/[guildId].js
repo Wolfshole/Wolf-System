@@ -10,9 +10,13 @@ import {
   getGuildSettings,
   hasBotJoinedGuild,
   saveGuildLogChannel,
+  saveGuildModerationRoles,
+  saveGuildModerationSettings,
+  saveGuildReportChannel,
   saveGuildSettings,
   getGuildTicketPanels,
   saveGuildTicketPanel,
+  setGuildModuleEnabled,
   setGuildTicketModuleEnabled,
   getUserPreferences,
 } from "../../../lib/server/db.mjs";
@@ -52,6 +56,115 @@ export async function POST({ request, params }) {
   const form = await request.formData();
   const isAutosave = request.headers.get("x-wolf-autosave") === "true";
   const settingsSection = String(form.get("settings_section") || "");
+  if (settingsSection === "moderation_roles") {
+    const permissionNames = [
+      "ban",
+      "blacklist",
+      "kick",
+      "modLogsView",
+      "mute",
+      "warn",
+    ];
+    const roles = await fetchBotRoles(params.guildId);
+    const validRoleIds = new Set(roles.map((role) => role.id));
+    const moderationRoles = {};
+
+    for (const permissionName of permissionNames) {
+      let selectedRoleIds;
+      try {
+        selectedRoleIds = JSON.parse(String(form.get(`moderation_roles_${permissionName}`) || "[]"));
+      } catch {
+        return new Response("Ungültige Rollenauswahl.", { status: 400 });
+      }
+
+      if (!Array.isArray(selectedRoleIds) || selectedRoleIds.some((roleId) => typeof roleId !== "string")) {
+        return new Response("Ungültige Rollenauswahl.", { status: 400 });
+      }
+      const uniqueRoleIds = [...new Set(selectedRoleIds)];
+      if (uniqueRoleIds.some((roleId) => !validRoleIds.has(roleId))) {
+        return new Response("Wähle nur Rollen aus, die zu diesem Server gehören.", { status: 400 });
+      }
+      moderationRoles[permissionName] = uniqueRoleIds;
+    }
+
+    await saveGuildModerationRoles(params.guildId, moderationRoles);
+    if (isAutosave) return Response.json({ ok: true });
+
+    const language = (await getUserPreferences(access.session.user.id)).language;
+    await createUserNotification(
+      access.session.user.id,
+      language === "en" ? "Moderation roles updated" : "Moderationsrollen gespeichert",
+      language === "en"
+        ? `Moderation command roles were updated for ${access.guild.name}.`
+        : `Die Rollen für Moderationsbefehle auf ${access.guild.name} wurden aktualisiert.`,
+    );
+
+    return new Response(null, {
+      status: 303,
+      headers: { Location: `/dashboard/${params.guildId}/moderation?rolesSaved=1` },
+    });
+  }
+
+  if (settingsSection === "moderation_automation") {
+    const minimumWarningsValue = String(form.get("minimum_warnings") || "");
+    const warningWindowDaysValue = String(form.get("warning_window_days") || "");
+    const warningAction = String(form.get("warning_action") || "");
+    const muteDurationMinutesValue = String(form.get("mute_duration_minutes") || "");
+    const temporaryBanHoursValue = String(form.get("temporary_ban_hours") || "");
+    const isIntegerInRange = (value, minimum, maximum) =>
+      /^\d+$/.test(value) &&
+      Number.isSafeInteger(Number(value)) &&
+      Number(value) >= minimum &&
+      Number(value) <= maximum;
+
+    if (
+      !isIntegerInRange(minimumWarningsValue, 1, 100) ||
+      !isIntegerInRange(warningWindowDaysValue, 1, 3650) ||
+      !["none", "mute", "kick", "temporary_ban", "permanent_ban"].includes(warningAction) ||
+      !isIntegerInRange(muteDurationMinutesValue, 1, 40_320) ||
+      !isIntegerInRange(temporaryBanHoursValue, 1, 8_760)
+    ) {
+      return new Response("Ungültige Einstellungen für automatische Verwarnungsstrafen.", { status: 400 });
+    }
+
+    const moderationSettings = {
+      minimum_warnings: Number(minimumWarningsValue),
+      warning_window_days: Number(warningWindowDaysValue),
+      warning_action: warningAction,
+      mute_duration_minutes: Number(muteDurationMinutesValue),
+      temporary_ban_hours: Number(temporaryBanHoursValue),
+    };
+    await saveGuildModerationSettings(params.guildId, moderationSettings);
+    if (isAutosave) return Response.json({ ok: true });
+
+    const language = (await getUserPreferences(access.session.user.id)).language;
+    await createUserNotification(
+      access.session.user.id,
+      language === "en" ? "Warning automation updated" : "Warnungs-Automatik gespeichert",
+      language === "en"
+        ? `Warning automation was updated for ${access.guild.name}.`
+        : `Die Warnungs-Automatik für ${access.guild.name} wurde aktualisiert.`,
+    );
+    return new Response(null, {
+      status: 303,
+      headers: { Location: `/dashboard/${params.guildId}/moderation?automationSaved=1` },
+    });
+  }
+
+  if (settingsSection === "module") {
+    const moduleKey = String(form.get("module_key") || "");
+    const enabledValue = String(form.get("enabled") || "");
+    if (!["welcome", "logging", "moderation", "tickets"].includes(moduleKey)) {
+      return Response.json({ ok: false, error: "Ungültiges Modul." }, { status: 400 });
+    }
+    if (enabledValue !== "true" && enabledValue !== "false") {
+      return Response.json({ ok: false, error: "Ungültiger Modulstatus." }, { status: 400 });
+    }
+    const enabled = enabledValue === "true";
+    await setGuildModuleEnabled(params.guildId, moduleKey, enabled);
+    return Response.json({ ok: true, enabled });
+  }
+
   if (settingsSection === "ticket") {
     const action = String(form.get("ticket_action") || "save_panel");
     if (action === "toggle_module") {
@@ -211,6 +324,33 @@ export async function POST({ request, params }) {
     });
   }
 
+  if (settingsSection === "reports") {
+    const reportChannelId = String(form.get("report_channel_id") || "");
+    const channels = await fetchBotTextChannels(params.guildId);
+    if (reportChannelId && !channels.some((channel) => channel.id === reportChannelId)) {
+      return new Response("Wähle einen gültigen Textkanal für Meldungen.", {
+        status: 400,
+      });
+    }
+
+    await saveGuildReportChannel(params.guildId, reportChannelId || null);
+    if (isAutosave) return Response.json({ ok: true });
+
+    const language = (await getUserPreferences(access.session.user.id)).language;
+    await createUserNotification(
+      access.session.user.id,
+      language === "en" ? "Report settings updated" : "Meldesystem-Einstellungen gespeichert",
+      language === "en"
+        ? `Report settings were updated for ${access.guild.name}.`
+        : `Die Meldesystem-Einstellungen für ${access.guild.name} wurden aktualisiert.`,
+    );
+
+    return new Response(null, {
+      status: 303,
+      headers: { Location: `/dashboard/${params.guildId}/moderation?saved=1` },
+    });
+  }
+
   const welcomeEnabled = form.get("welcome_enabled") === "on";
   const leaveEnabled = form.get("leave_enabled") === "on";
   const welcomeChannelId = String(form.get("welcome_channel_id") || "");
@@ -221,8 +361,8 @@ export async function POST({ request, params }) {
   const validChannelIds = new Set(channels.map((channel) => channel.id));
 
   if (
-    (welcomeEnabled && !validChannelIds.has(welcomeChannelId)) ||
-    (leaveEnabled && !validChannelIds.has(leaveChannelId))
+    (welcomeChannelId && !validChannelIds.has(welcomeChannelId)) ||
+    (leaveChannelId && !validChannelIds.has(leaveChannelId))
   ) {
     return new Response("Wähle für aktivierte Nachrichten einen gültigen Textkanal.", {
       status: 400,
