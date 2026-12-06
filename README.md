@@ -13,7 +13,7 @@ Wolf ist ein Discord-Moderationsbot mit einem Astro-Dashboard. Für lokale Entwi
 1. Erstelle oder öffne die Wolf-Anwendung im [Discord Developer Portal](https://discord.com/developers/applications).
 2. Kopiere `.env.example` nach `.env` oder ergänze die vorhandene `.env`, ohne vorhandene Bot-Werte zu überschreiben.
 3. Setze `DISCORD_CLIENT_ID` auf die Anwendungs-ID und `DISCORD_CLIENT_SECRET` auf das OAuth2-Client-Secret.
-4. Trage unter **OAuth2 → Redirects** die lokale Callback-URL `http://localhost:4321/api/auth/callback` und für den Produktivbetrieb `https://w0lf-system.netlify.app/api/auth/callback` ein. `DISCORD_REDIRECT_URI` muss jeweils exakt zur verwendeten Umgebung passen.
+4. Trage unter **OAuth2 → Redirects** die lokale Callback-URL `http://localhost:4321/api/auth/callback` und für den Produktivbetrieb `https://<deine-netlify-domain>/api/auth/callback` ein. `DISCORD_REDIRECT_URI` muss jeweils exakt zur verwendeten Umgebung passen.
 5. Setze `TOKEN` auf das Bot-Token. `BOT_API_KEY` muss als gemeinsamer, zufälliger geheimer Schlüssel sowohl dem Bot als auch dem Dashboard bekannt sein.
 6. Aktiviere unter **Bot → Privileged Gateway Intents** den **Server Members Intent** für Welcome-/Leave- und Mitglieder-Logs sowie den **Message Content Intent** für Nachrichten-Logs.
 7. Für YouTube/Twitch unter OAuth2 jeweils lokale und produktive Callback-URLs registrieren und die jeweiligen Client-ID/Secrets in der passenden Umgebung setzen. Zugriffstokens dieser Anbieter werden nicht dauerhaft gespeichert.
@@ -73,7 +73,7 @@ Die Netlify-Funktionen brauchen eine dauerhafte Datenbank. Die bisherige lokale 
 | `DB_PASSWORD` | Datenbankpasswort aus dem Infynix-Panel |
 | `DB_SSL` | Standard ist `true`; setze `false` nur, wenn Infynix kein TLS unterstützt |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Discord-Anwendungsdaten |
-| `DISCORD_REDIRECT_URI` | `https://w0lf-system.netlify.app/api/auth/callback` |
+| `DISCORD_REDIRECT_URI` | `https://<deine-netlify-domain>/api/auth/callback` |
 | `TOKEN` | Discord-Bot-Token (wird vom Dashboard zum Abruf der Bot-Kanäle benötigt) |
 | `BOT_API_KEY` | Gemeinsames, langes Geheimnis für Bot und Dashboard |
 | `STATUS_MONITOR_KEY` | Gemeinsames Geheimnis für den optionalen Statusmonitor |
