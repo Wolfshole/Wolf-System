@@ -10,7 +10,7 @@ module.exports = {
     once: true,
     async execute(client) {
         console.log(`Bot ist bereit! Eingeloggt als ${client.user.tag}`);
-        client.user.setActivity('Gamet Studios', { type: ActivityType.Watching });
+        client.user.setActivity('Chaos', { type: ActivityType.COSTUM });
 
         const syncGuilds = async (quiet = false) => {
             try {

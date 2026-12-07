@@ -39,6 +39,20 @@ const statusUrl = "https://wolf.upcore.app/status/wolf";
           </a>
         </div>
 
+        <section class="heartbeat-status" aria-label="Discord-Bot-Heartbeat">
+          <div class="heartbeat-copy">
+            <strong>Discord-Bot</strong>
+            <span id="bot-heartbeat-detail">Aktueller Heartbeat wird geladen.</span>
+          </div>
+          <div class="heartbeat-meta">
+            <div class="heartbeat-state" id="bot-heartbeat-state" data-state="loading" role="status" aria-live="polite">
+              <span class="heartbeat-dot" aria-hidden="true"></span>
+              <strong id="bot-heartbeat-label">Wird geprüft …</strong>
+            </div>
+            <time id="bot-heartbeat-time" hidden></time>
+          </div>
+        </section>
+
         <iframe
           class="status-frame"
           src={statusUrl}
@@ -60,6 +74,58 @@ const statusUrl = "https://wolf.upcore.app/status/wolf";
     </main>
   </body>
 </html>
+
+<script>
+  const heartbeatState = document.querySelector("#bot-heartbeat-state");
+  const heartbeatLabel = document.querySelector("#bot-heartbeat-label");
+  const heartbeatDetail = document.querySelector("#bot-heartbeat-detail");
+  const heartbeatTime = document.querySelector("#bot-heartbeat-time");
+
+  async function refreshBotHeartbeat() {
+    try {
+      const response = await fetch("/api/health/bot", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(8_000),
+      });
+      const payload = await response.json();
+      const online = response.ok && payload.status === "ok";
+
+      heartbeatState.dataset.state = online ? "online" : response.status === 503 ? "offline" : "error";
+      heartbeatLabel.textContent = online
+        ? "Online"
+        : response.status === 503
+          ? "Offline"
+          : "Nicht verfügbar";
+      heartbeatDetail.textContent = online
+        ? "Der Bot sendet aktuelle Heartbeats."
+        : response.status === 503
+          ? "Es wurde kein aktueller Heartbeat empfangen."
+          : `Der Health-Check antwortet mit HTTP ${response.status}.`;
+
+      if (Number.isFinite(payload.lastSeenAt)) {
+        const checkedAt = new Date(payload.lastSeenAt);
+        heartbeatTime.dateTime = checkedAt.toISOString();
+        heartbeatTime.textContent = `Letzter Heartbeat: ${new Intl.DateTimeFormat("de-DE", {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }).format(checkedAt)}`;
+        heartbeatTime.hidden = false;
+      } else {
+        heartbeatTime.hidden = true;
+      }
+    } catch (error) {
+      console.error("[Status] Bot-Heartbeat konnte nicht geladen werden:", error);
+      heartbeatState.dataset.state = "error";
+      heartbeatLabel.textContent = "Nicht verfügbar";
+      heartbeatDetail.textContent = "Der Health-Endpunkt konnte nicht abgerufen werden.";
+      heartbeatTime.hidden = true;
+    }
+  }
+
+  void refreshBotHeartbeat();
+  window.setInterval(() => void refreshBotHeartbeat(), 30_000);
+</script>
 
 <style>
   :global(*) { box-sizing: border-box; }
@@ -99,6 +165,29 @@ const statusUrl = "https://wolf.upcore.app/status/wolf";
   .status-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
   .eyebrow { color: #9994aa; font-size: 9px; font-weight: 750; letter-spacing: .15em; }
   h1 { margin: 4px 0 0; font-size: 24px; letter-spacing: -.035em; }
+  .heartbeat-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 14px;
+    padding: 8px 2px 12px;
+    border-bottom: 1px solid #292a32;
+  }
+  .heartbeat-copy, .heartbeat-meta { display: flex; align-items: center; gap: 10px; }
+  .heartbeat-copy { min-width: 0; }
+  .heartbeat-copy > strong { white-space: nowrap; }
+  .heartbeat-copy > span { color: #9994aa; font-size: 11px; }
+  .heartbeat-meta { flex-shrink: 0; }
+  .heartbeat-state { display: inline-flex; align-items: center; gap: 8px; color: #b8b6c2; }
+  .heartbeat-dot { width: 9px; height: 9px; border-radius: 50%; background: #898995; }
+  .heartbeat-state[data-state="online"] { color: #87e0b0; }
+  .heartbeat-state[data-state="online"] .heartbeat-dot { background: #49d18a; box-shadow: 0 0 12px #49d18a66; }
+  .heartbeat-state[data-state="offline"],
+  .heartbeat-state[data-state="error"] { color: #ff9a9a; }
+  .heartbeat-state[data-state="offline"] .heartbeat-dot,
+  .heartbeat-state[data-state="error"] .heartbeat-dot { background: #f06c6c; }
+  .heartbeat-status time { color: #898995; font-size: 10px; white-space: nowrap; }
   .upcore-link { white-space: nowrap; }
   .status-frame {
     display: block;
@@ -117,6 +206,8 @@ const statusUrl = "https://wolf.upcore.app/status/wolf";
     nav { width: 100%; }
     nav a { flex: 1; text-align: center; }
     .status-heading { align-items: flex-start; flex-direction: column; }
+    .heartbeat-status { align-items: flex-start; flex-direction: column; }
+    .heartbeat-copy, .heartbeat-meta { flex-wrap: wrap; }
     .status-frame { min-height: 760px; height: 78vh; }
   }
 </style>
