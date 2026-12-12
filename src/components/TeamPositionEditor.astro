@@ -1,0 +1,624 @@
+---
+const { guild, position, roles, rankRoleIds, members } = Astro.props;
+const storedEditor = JSON.parse(position.editor_json || "{}");
+const translations = storedEditor.translations || {
+  "de-DE": {
+    title: position.title,
+    shortDescription: "",
+    description: position.description || "",
+    applicantProfile: "",
+    questions: [],
+  },
+};
+const settings = {
+  isActive: Number(position.is_active ?? 1) !== 0,
+  isOpen: Number(position.is_open ?? 1) !== 0,
+  isInternal: Number(position.is_internal ?? 0) !== 0,
+  imageData: "",
+  defaultProbationDays: 30,
+  allowedRoleIds: [],
+  assignableRankRoleIds: position.rank_role_id ? [position.rank_role_id] : [],
+  assignableRoleIds: [],
+  assignedMemberIds: [],
+  ...(storedEditor.settings || {}),
+};
+const initialState = { translations, settings };
+const initialTranslation = translations["de-DE"] || Object.values(translations)[0] || {
+  title: position.title,
+  shortDescription: "",
+  description: position.description || "",
+  applicantProfile: "",
+  questions: [],
+};
+const supportedLanguages = [
+  ["de-DE", "Deutsch (Deutschland)"],
+  ["en-US", "English (United States)"],
+  ["en-GB", "English (United Kingdom)"],
+  ["fr-FR", "Français (France)"],
+  ["es-ES", "Español (España)"],
+];
+---
+
+<main
+  class="position-editor"
+  data-position-editor
+  data-api={`/api/dashboard/${guild.id}/team`}
+  data-position-id={position.position_id}
+  data-editor-state={JSON.stringify(initialState)}
+  data-public-url={`/bewerbung/${guild.id}`}
+>
+  <header class="editor-page-heading">
+    <div><p class="editor-eyebrow">{guild.name} · AUSSCHREIBUNGEN</p><h1>Ausschreibung bearbeiten</h1></div>
+    <div class="editor-actions">
+      <button type="button" class="delete-button" data-delete-position>▣ Löschen</button>
+      <button type="button" class="save-button" data-save-position>▣ Speichern</button>
+    </div>
+  </header>
+  <p class="editor-status" data-editor-status role="status" aria-live="polite"></p>
+
+  <section class="position-summary">
+    <span class="summary-icon">♢</span>
+    <strong data-summary-title>{position.title}</strong>
+    <span class="summary-status" data-summary-active></span>
+    <span class="summary-status" data-summary-visibility></span>
+  </section>
+
+  <div class="editor-layout">
+    <div class="editor-main-column">
+      <section class="editor-card language-card">
+        <header class="editor-card-heading language-card-heading">
+          <div>
+            <h2>Sprachen &amp; Übersetzungen</h2>
+            <p>Verwalte die Inhalte deiner Ausschreibung in mehreren Sprachen.</p>
+          </div>
+          <span class="language-default-label">DE · STANDARD</span>
+        </header>
+        <div class="language-controls">
+          <div class="language-list" data-language-list></div>
+          <label class="language-add-control">
+            <span>Übersetzung hinzufügen</span>
+            <select aria-label="Sprache hinzufügen" data-add-language>
+              <option value="">Sprache auswählen …</option>
+              {supportedLanguages.map(([code, name]) => <option value={code}>{name}</option>)}
+            </select>
+          </label>
+        </div>
+        <p class="editor-hint"><span aria-hidden="true">ⓘ</span> Fehlt eine Übersetzung, sehen Bewerber den Text in Deutsch (Deutschland).</p>
+      </section>
+
+      <section class="editor-card base-card">
+        <header class="editor-card-heading"><h2>Basisdaten</h2></header>
+        <div class="base-fields">
+          <label for="position-name">Name <b>*</b><small>Name, wie diese Ausschreibung heißen soll</small></label>
+          <input id="position-name" data-content-field="title" maxlength="100" required value={initialTranslation.title || position.title} />
+
+          <label for="position-short-description">Kurzbeschreibung<small>Beschreibung, die in der Vorschau verwendet wird</small></label>
+          <input id="position-short-description" data-content-field="shortDescription" maxlength="255" value={initialTranslation.shortDescription || ""} />
+
+          <label for="position-description">Beschreibung<small>Beschreibung für die Ausschreibung</small></label>
+          <textarea id="position-description" data-content-field="description" maxlength="5000">{initialTranslation.description || position.description || ""}</textarea>
+
+          <label for="position-profile">Bewerber-Profil<small>Fähigkeiten, die der Bewerber haben sollte</small></label>
+          <textarea id="position-profile" data-content-field="applicantProfile" maxlength="5000">{initialTranslation.applicantProfile || ""}</textarea>
+        </div>
+      </section>
+
+      <section class="editor-card questions-card">
+        <header class="editor-card-heading"><h2>Fragen <span class="question-count" data-question-count>0</span></h2></header>
+        <div class="question-list" data-question-list></div>
+        <button type="button" class="add-question" data-add-question><span>Frage hinzufügen</span><strong>＋</strong></button>
+      </section>
+    </div>
+
+    <aside class="editor-settings">
+      <section class="editor-card settings-card">
+        <header class="editor-card-heading"><h2>Einstellungen</h2></header>
+        <div class="settings-fields">
+          <label class="setting-switch"><span><strong>Aktiv</strong><small>Regelt, ob die Stelle auf der Bewerbungsseite angezeigt wird</small></span><input type="checkbox" data-setting="isActive" checked={settings.isActive} /></label>
+          <label class="setting-switch"><span><strong>Bewerbungen schließen</strong><small>Regelt, ob Personen sich für diese Stelle bewerben können</small></span><input type="checkbox" data-setting="isClosed" checked={!settings.isOpen} /></label>
+          <label class="setting-switch"><span><strong>Interne Ausschreibung</strong><small>Regelt, ob nur Teammitglieder diese Stelle sehen können</small></span><input type="checkbox" data-setting="isInternal" checked={settings.isInternal} /></label>
+
+          <label class="setting-label" for="position-image">Bild<small>Das Bild, was auf der Bewerbungsseite angezeigt wird</small></label>
+          <div class="image-preview" data-image-preview>
+            {settings.imageData ? <img src={settings.imageData} alt="Vorschau der Ausschreibung" /> : <span>Kein Bild ausgewählt</span>}
+          </div>
+          <input id="position-image" type="file" accept="image/png,image/jpeg,image/webp" data-image-file />
+
+          <label class="setting-label" for="probation-days">Standard-Probezeit (Tage)<small>Wird beim Annehmen einer Bewerbung vorgeschlagen. Leer lassen für keine Probezeit.</small></label>
+          <input id="probation-days" type="number" min="0" max="365" data-setting="defaultProbationDays" value={settings.defaultProbationDays ?? ""} />
+
+          <label class="setting-label" for="allowed-roles">Erlaubte Rollen, die sich bewerben können<small>Leer lassen, um alle Servermitglieder zuzulassen.</small></label>
+          <select id="allowed-roles" multiple size="4" data-setting-list="allowedRoleIds">
+            {roles.map((role) => <option value={role.id} selected={settings.allowedRoleIds.includes(role.id)}>{role.name}</option>)}
+          </select>
+
+          <label class="setting-label" for="assignable-ranks">Vergebbare Laufbahnen<small>Laufbahnen, die beim Annehmen einer Bewerbung vergeben werden können.</small></label>
+          <select id="assignable-ranks" multiple size="4" data-setting-list="assignableRankRoleIds">
+            {rankRoleIds.map((roleId) => {
+              const role = roles.find((entry) => entry.id === roleId);
+              return role ? <option value={roleId} selected={settings.assignableRankRoleIds.includes(roleId)}>{role.name}</option> : null;
+            })}
+          </select>
+
+          <label class="setting-label" for="assignable-roles">Vergebbare Discord-Rollen<small>Discord-Rollen, die beim Annehmen vergeben werden können.</small></label>
+          <select id="assignable-roles" multiple size="4" data-setting-list="assignableRoleIds">
+            {roles.filter((role) => !rankRoleIds.includes(role.id)).map((role) => <option value={role.id} selected={settings.assignableRoleIds.includes(role.id)}>{role.name}</option>)}
+          </select>
+
+          <label class="setting-label" for="assigned-members">Zugewiesene Teammitglieder<small>Weise Teammitglieder zu, die für diese Ausschreibung verantwortlich sind.</small></label>
+          <select id="assigned-members" multiple size="4" data-setting-list="assignedMemberIds">
+            {members.map((member) => <option value={member.userId} selected={settings.assignedMemberIds.includes(member.userId)}>{member.username}</option>)}
+          </select>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<script>
+  const root = document.querySelector("[data-position-editor]");
+  if (root) {
+    const api = root.dataset.api;
+    const positionId = root.dataset.positionId;
+    const status = root.querySelector("[data-editor-status]");
+    const contentFields = [...root.querySelectorAll("[data-content-field]")];
+    const settings = JSON.parse(root.dataset.editorState).settings;
+    const translations = JSON.parse(root.dataset.editorState).translations;
+    const languageNames = new Map([
+      ["de-DE", "Deutsch (Deutschland)"],
+      ["en-US", "English (United States)"],
+      ["en-GB", "English (United Kingdom)"],
+      ["fr-FR", "Français (France)"],
+      ["es-ES", "Español (España)"],
+    ]);
+    let activeLanguage = translations["de-DE"] ? "de-DE" : Object.keys(translations)[0];
+    let questions = [];
+    let imageData = settings.imageData || "";
+    const questionTypes = {
+      short_text: { label: "Kurzer Text", icon: "T" },
+      number: { label: "Zahl", icon: "#" },
+      long_text: { label: "Langer Text", icon: "≡" },
+    };
+
+    const updateSummary = () => {
+      const title = root.querySelector('[data-content-field="title"]').value.trim();
+      root.querySelector("[data-summary-title]").textContent = title || "Neue Ausschreibung";
+      const active = root.querySelector('[data-setting="isActive"]').checked;
+      const closed = root.querySelector('[data-setting="isClosed"]').checked;
+      const internal = root.querySelector('[data-setting="isInternal"]').checked;
+      const activeBadge = root.querySelector("[data-summary-active]");
+      activeBadge.textContent = active ? "◉ Aktiv" : "○ Inaktiv";
+      activeBadge.classList.toggle("inactive", !active);
+      const visibilityBadge = root.querySelector("[data-summary-visibility]");
+      visibilityBadge.textContent = internal ? "◉ Intern" : "◎ Extern";
+      visibilityBadge.classList.toggle("inactive", !internal);
+      visibilityBadge.title = closed ? "Bewerbungen geschlossen" : "Bewerbungen offen";
+    };
+
+    const collectContent = () => {
+      const content = {};
+      contentFields.forEach((field) => { content[field.dataset.contentField] = field.value; });
+      content.questions = questions;
+      translations[activeLanguage] = content;
+    };
+
+    const setQuestionField = (index, key, value) => {
+      if (key === "required") questions[index][key] = value;
+      else if (["minLength", "maxLength", "minValue", "maxValue"].includes(key)) {
+        questions[index][key] = value === "" ? null : Number(value);
+      } else questions[index][key] = value;
+    };
+
+    const renderQuestions = () => {
+      const list = root.querySelector("[data-question-list]");
+      list.replaceChildren();
+      questions.forEach((question, index) => {
+        const type = questionTypes[question.type] || questionTypes.short_text;
+        const card = document.createElement("article");
+        card.className = "question-item";
+        const header = document.createElement("header");
+        header.className = "question-item-header";
+        const summary = document.createElement("button");
+        summary.type = "button";
+        summary.className = "question-summary";
+        summary.setAttribute("aria-expanded", "true");
+        const icon = document.createElement("span");
+        icon.className = "question-type-icon";
+        icon.textContent = type.icon;
+        const title = document.createElement("span");
+        title.className = "question-summary-text";
+        const questionTitle = document.createElement("strong");
+        questionTitle.textContent = question.text || "Neue Frage";
+        const questionMeta = document.createElement("small");
+        questionMeta.textContent = `${type.label} · ${question.required ? "Pflicht" : "Optional"}`;
+        title.append(questionTitle, questionMeta);
+        const caret = document.createElement("span");
+        caret.className = "question-caret";
+        caret.textContent = "⌄";
+        summary.append(icon, title, caret);
+        const actions = document.createElement("div");
+        actions.className = "question-actions";
+        for (const [label, delta, symbol] of [["Nach oben", -1, "↑"], ["Nach unten", 1, "↓"]]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "icon-button";
+          button.setAttribute("aria-label", label);
+          button.textContent = symbol;
+          button.disabled = index + delta < 0 || index + delta >= questions.length;
+          button.addEventListener("click", () => {
+            [questions[index], questions[index + delta]] = [questions[index + delta], questions[index]];
+            renderQuestions();
+          });
+          actions.append(button);
+        }
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "icon-button remove-question";
+        remove.setAttribute("aria-label", "Frage löschen");
+        remove.textContent = "▣";
+        remove.addEventListener("click", () => {
+          questions.splice(index, 1);
+          renderQuestions();
+        });
+        actions.append(remove);
+        header.append(summary, actions);
+
+        const body = document.createElement("div");
+        body.className = "question-editor-fields";
+        const typeLabel = document.createElement("label");
+        typeLabel.textContent = "Typ";
+        const typeSelect = document.createElement("select");
+        for (const [value, definition] of Object.entries(questionTypes)) {
+          typeSelect.add(new Option(`${definition.icon}  ${definition.label}`, value));
+        }
+        typeSelect.value = question.type;
+        typeSelect.addEventListener("change", () => {
+          question.type = typeSelect.value;
+          renderQuestions();
+        });
+        typeLabel.append(typeSelect);
+
+        const requiredLabel = document.createElement("label");
+        requiredLabel.className = "required-control";
+        requiredLabel.append(document.createTextNode("Pflicht"));
+        const required = document.createElement("input");
+        required.type = "checkbox";
+        required.checked = question.required !== false;
+        required.addEventListener("change", () => {
+          setQuestionField(index, "required", required.checked);
+          renderQuestions();
+        });
+        requiredLabel.append(required);
+        const controls = document.createElement("div");
+        controls.className = "question-type-row";
+        controls.append(typeLabel, requiredLabel);
+
+        const limits = document.createElement("div");
+        limits.className = "question-limits";
+        const isNumber = question.type === "number";
+        for (const [key, label] of isNumber
+          ? [["minValue", "Mindestens"], ["maxValue", "Höchstens"]]
+          : [["minLength", "Mindestens Zeichen"], ["maxLength", "Höchstens Zeichen"]]) {
+          const fieldLabel = document.createElement("label");
+          fieldLabel.textContent = label;
+          const input = document.createElement("input");
+          input.type = "number";
+          input.min = "0";
+          input.max = "5000";
+          input.placeholder = "Keine Grenze";
+          input.value = question[key] ?? "";
+          input.addEventListener("input", () => setQuestionField(index, key, input.value));
+          fieldLabel.append(input);
+          limits.append(fieldLabel);
+        }
+        const addField = (label, key, multiline = false) => {
+          const fieldLabel = document.createElement("label");
+          fieldLabel.className = "question-wide-field";
+          fieldLabel.textContent = label;
+          const input = document.createElement(multiline ? "textarea" : "input");
+          input.maxLength = key === "text" ? 255 : 500;
+          input.value = question[key] || "";
+          input.addEventListener("input", () => {
+            setQuestionField(index, key, input.value);
+            if (key === "text") questionTitle.textContent = input.value || "Neue Frage";
+          });
+          fieldLabel.append(input);
+          body.append(fieldLabel);
+        };
+        body.append(controls, limits);
+        addField("FRAGE", "text");
+        addField("HILFETEXT", "helpText", true);
+        addField("PLATZHALTER", "placeholder");
+        summary.addEventListener("click", () => {
+          const expanded = summary.getAttribute("aria-expanded") === "true";
+          summary.setAttribute("aria-expanded", String(!expanded));
+          body.hidden = expanded;
+          caret.textContent = expanded ? "›" : "⌄";
+        });
+        card.append(header, body);
+        list.append(card);
+      });
+      root.querySelector("[data-question-count]").textContent = String(questions.length);
+      root.querySelector("[data-add-question]").disabled = questions.length >= 20;
+    };
+
+    const renderLanguageButtons = () => {
+      const list = root.querySelector("[data-language-list]");
+      list.replaceChildren();
+      Object.keys(translations).forEach((code) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `language-chip${code === activeLanguage ? " selected" : ""}`;
+        button.setAttribute("aria-pressed", String(code === activeLanguage));
+        button.setAttribute("aria-label", `${languageNames.get(code) || code}${code === "de-DE" ? " (Standardsprache)" : ""}`);
+        const label = document.createElement("span");
+        label.className = "language-chip-name";
+        label.textContent = `${code === "de-DE" ? "🇩🇪 " : ""}${languageNames.get(code) || code}`;
+        button.append(label);
+        if (code === "de-DE") {
+          const defaultBadge = document.createElement("span");
+          defaultBadge.className = "language-chip-default";
+          defaultBadge.textContent = "Standard";
+          button.append(defaultBadge);
+        }
+        const check = document.createElement("span");
+        check.className = "language-chip-check";
+        check.setAttribute("aria-hidden", "true");
+        check.textContent = "✓";
+        button.append(check);
+        button.addEventListener("click", () => {
+          collectContent();
+          activeLanguage = code;
+          renderLanguageButtons();
+          renderTranslation();
+        });
+        list.append(button);
+      });
+    };
+
+    const renderTranslation = () => {
+      const content = translations[activeLanguage];
+      contentFields.forEach((field) => {
+        field.value = content[field.dataset.contentField] || "";
+      });
+      questions = content.questions || [];
+      renderQuestions();
+      updateSummary();
+    };
+
+    const supportedLanguages = new Map([
+      ["de-DE", "Deutsch (Deutschland)"],
+      ["en-US", "English (United States)"],
+      ["en-GB", "English (United Kingdom)"],
+      ["fr-FR", "Français (France)"],
+      ["es-ES", "Español (España)"],
+    ]);
+    const addLanguage = root.querySelector("[data-add-language]");
+    addLanguage.addEventListener("change", () => {
+      const code = addLanguage.value;
+      if (!code || translations[code]) return;
+      collectContent();
+      const fallback = translations["de-DE"] || Object.values(translations)[0];
+      translations[code] = {
+        title: "",
+        shortDescription: "",
+        description: "",
+        applicantProfile: "",
+        questions: (fallback.questions || []).map((question) => ({
+          ...question,
+          text: "",
+          helpText: "",
+          placeholder: "",
+        })),
+      };
+      activeLanguage = code;
+      addLanguage.value = "";
+      renderLanguageButtons();
+      renderTranslation();
+    });
+
+    root.querySelector("[data-add-question]").addEventListener("click", () => {
+      collectContent();
+      questions.push({
+        id: crypto.randomUUID(),
+        type: "short_text",
+        text: "",
+        helpText: "",
+        placeholder: "",
+        required: true,
+        minLength: 0,
+        maxLength: null,
+        minValue: null,
+        maxValue: null,
+      });
+      renderQuestions();
+    });
+    contentFields.forEach((field) => field.addEventListener("input", updateSummary));
+    root.querySelectorAll('[data-setting="isActive"], [data-setting="isClosed"], [data-setting="isInternal"]').forEach((input) => {
+      input.addEventListener("change", updateSummary);
+    });
+    root.querySelector("[data-image-file]").addEventListener("change", (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 900_000) {
+        status.textContent = "Bitte wähle ein PNG-, JPEG- oder WebP-Bild unter 900 KB.";
+        event.target.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.addEventListener("load", () => {
+        imageData = String(reader.result);
+        const preview = root.querySelector("[data-image-preview]");
+        preview.replaceChildren();
+        const image = document.createElement("img");
+        image.src = imageData;
+        image.alt = "Vorschau der Ausschreibung";
+        preview.append(image);
+        status.textContent = "";
+      });
+      reader.addEventListener("error", () => { status.textContent = "Das Bild konnte nicht gelesen werden."; });
+      reader.readAsDataURL(file);
+    });
+
+    root.querySelector("[data-save-position]").addEventListener("click", async (event) => {
+      collectContent();
+      const button = event.currentTarget;
+      button.disabled = true;
+      status.textContent = "Wird gespeichert …";
+      const selectedValues = (selector) => [...root.querySelector(selector).selectedOptions].map((option) => option.value);
+      const editor = {
+        translations,
+        settings: {
+          isActive: root.querySelector('[data-setting="isActive"]').checked,
+          isOpen: !root.querySelector('[data-setting="isClosed"]').checked,
+          isInternal: root.querySelector('[data-setting="isInternal"]').checked,
+          imageData,
+          defaultProbationDays: root.querySelector('[data-setting="defaultProbationDays"]').value === ""
+            ? null
+            : Number(root.querySelector('[data-setting="defaultProbationDays"]').value),
+          allowedRoleIds: selectedValues('[data-setting-list="allowedRoleIds"]'),
+          assignableRankRoleIds: selectedValues('[data-setting-list="assignableRankRoleIds"]'),
+          assignableRoleIds: selectedValues('[data-setting-list="assignableRoleIds"]'),
+          assignedMemberIds: selectedValues('[data-setting-list="assignedMemberIds"]'),
+        },
+      };
+      const defaultContent = translations["de-DE"] || Object.values(translations)[0];
+      try {
+        const response = await fetch(api, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "position_editor_save",
+            positionId,
+            title: defaultContent.title,
+            description: defaultContent.description,
+            rankRoleId: editor.settings.assignableRankRoleIds[0] || "",
+            isActive: editor.settings.isActive,
+            isOpen: editor.settings.isOpen,
+            isInternal: editor.settings.isInternal,
+            editor,
+          }),
+        });
+        if (!response.ok) throw new Error(await response.text() || "Speichern fehlgeschlagen.");
+        status.textContent = "Ausschreibung gespeichert.";
+        updateSummary();
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : "Ausschreibung konnte nicht gespeichert werden.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    root.querySelector("[data-delete-position]").addEventListener("click", async (event) => {
+      if (!window.confirm("Diese Ausschreibung löschen? Ausschreibungen mit eingegangenen Bewerbungen können nicht gelöscht werden.")) return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      status.textContent = "Wird gelöscht …";
+      try {
+        const response = await fetch(api, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "position_delete", positionId }),
+        });
+        if (!response.ok) throw new Error(await response.text() || "Löschen fehlgeschlagen.");
+        window.location.replace(`/team-dashboard/${location.pathname.split("/")[2]}/ausschreibungen`);
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : "Ausschreibung konnte nicht gelöscht werden.";
+        button.disabled = false;
+      }
+    });
+
+    Object.keys(translations).forEach((code) => {
+      translations[code].questions ||= [];
+    });
+    renderLanguageButtons();
+    renderTranslation();
+  }
+</script>
+
+<style>
+  .position-editor { display: grid; max-width: 1500px; gap: 9px; margin: 0 auto; color: #e6e5ec; }
+  .editor-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+  .editor-eyebrow { margin: 0 0 5px; color: #9c8bff; font-size: 9px; font-weight: 750; letter-spacing: .13em; }
+  .editor-page-heading h1 { margin: 0; font-size: 24px; }
+  .editor-actions { display: flex; gap: 8px; }
+  .editor-actions button { min-height: 32px; padding: 0 12px; border: 1px solid #ffffff20; border-radius: 6px; font: inherit; font-size: 10px; font-weight: 650; cursor: pointer; }
+  .delete-button { color: #ff6573; background: #2a171c; }
+  .save-button { border-color: #665ce3 !important; color: #fff; background: #6356d9; }
+  .editor-status { min-height: 14px; margin: 0; color: #bcb4ff; font-size: 10px; }
+  .position-summary { display: flex; min-height: 56px; align-items: center; gap: 10px; padding: 9px 14px; border: 1px solid #ffffff16; border-radius: 8px; background: #15161b; }
+  .position-summary > strong { flex: 1; font-size: 12px; }
+  .summary-icon { display: grid; width: 35px; height: 35px; place-items: center; border-radius: 6px; color: #8376ff; background: #232239; }
+  .summary-status { padding: 4px 7px; border: 1px solid #23bc7130; border-radius: 5px; color: #28c77a; background: #10251c; font-size: 9px; }
+  .summary-status.inactive { border-color: #ffffff20; color: #9a9ba5; background: #1d1e24; }
+  .editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) 315px; align-items: start; gap: 10px; }
+  .editor-main-column, .editor-settings { display: grid; gap: 9px; min-width: 0; }
+  .editor-card { overflow: hidden; border: 1px solid #292a31; border-radius: 8px; background: #121317; }
+  .editor-card-heading { display: flex; min-height: 42px; align-items: center; padding: 0 16px; border-bottom: 1px solid #292a31; }
+  .editor-card-heading h2 { margin: 0; font-size: 13px; }
+  .language-card { border-color: #30313b; background: linear-gradient(145deg, #15161d, #111217 72%); }
+  .language-card-heading { min-height: 72px; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 18px; }
+  .language-card-heading h2 { font-size: 15px; letter-spacing: -.01em; }
+  .language-card-heading p { margin: 5px 0 0; color: #9699a8; font-size: 11px; line-height: 1.45; }
+  .language-default-label { flex: 0 0 auto; padding: 6px 9px; border: 1px solid #7164d94d; border-radius: 7px; color: #bcb4ff; background: #7164d91c; font-size: 9px; font-weight: 750; letter-spacing: .07em; }
+  .language-controls { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; padding: 17px 18px 12px; }
+  .language-list { display: flex; min-width: 0; flex: 1; flex-wrap: wrap; gap: 9px; }
+  .language-chip { display: inline-flex; min-height: 43px; align-items: center; gap: 9px; padding: 0 12px; border: 1px solid #343640; border-radius: 9px; color: #c9cad4; background: #1a1b22; font: inherit; font-size: 11px; cursor: pointer; transition: background .15s ease, border-color .15s ease, color .15s ease; }
+  .language-chip:hover { border-color: #6259a9; background: #20202b; }
+  .language-chip.selected { border-color: #786af1; color: #f0edff; background: linear-gradient(135deg, #322c5c, #211f32); box-shadow: inset 0 0 0 1px #786af12b, 0 5px 18px #00000020; }
+  .language-chip-name { white-space: nowrap; }
+  .language-chip-default { padding: 3px 6px; border-radius: 5px; color: #aaa1ff; background: #8174ff20; font-size: 9px; font-weight: 700; }
+  .language-chip-check { display: grid; width: 17px; height: 17px; place-items: center; border-radius: 50%; color: #fff; background: #7769e9; font-size: 10px; opacity: 0; transform: scale(.8); transition: opacity .15s ease, transform .15s ease; }
+  .language-chip.selected .language-chip-check { opacity: 1; transform: scale(1); }
+  .language-add-control { display: grid; width: min(250px, 38%); flex: 0 0 auto; gap: 6px; color: #a7a9b5; font-size: 10px; font-weight: 650; }
+  .language-add-control select, .question-editor-fields select, .settings-fields select { min-height: 43px; padding: 0 35px 0 12px; border: 1px solid #393a46; border-radius: 9px; color: #e2e1eb; background-color: #191a21; font: inherit; font-size: 11px; }
+  .language-add-control select:focus-visible, .language-chip:focus-visible { outline: 2px solid #9c91ff; outline-offset: 2px; }
+  .editor-hint { display: flex; align-items: center; gap: 7px; margin: 0; padding: 0 18px 15px; color: #9da0ad; font-size: 10px; line-height: 1.5; }
+  .editor-hint span { color: #a99eff; font-size: 13px; }
+  .base-fields { display: grid; gap: 6px; padding: 13px 16px 16px; }
+  .base-fields > label, .setting-label { color: #dddde5; font-size: 10px; font-weight: 650; }
+  .base-fields > label b { color: #f66; }
+  .base-fields small, .setting-label small, .setting-switch small { display: block; margin-top: 3px; color: #858995; font-size: 9px; font-weight: 400; line-height: 1.45; }
+  .base-fields input, .base-fields textarea, .settings-fields > input { width: 100%; min-height: 31px; padding: 7px 9px; border: 1px solid #30313a; border-radius: 6px; color: #e3e3ea; background: #101115; font: inherit; font-size: 10px; }
+  .base-fields textarea { min-height: 74px; resize: vertical; }
+  .questions-card { padding-bottom: 9px; }
+  .question-count { margin-left: 6px; padding: 2px 6px; border: 1px solid #665bd4; border-radius: 4px; color: #b8b0ff; font-size: 9px; }
+  .question-list { display: grid; gap: 7px; padding: 10px 12px 5px; }
+  .question-item { overflow: hidden; border: 1px solid #292a31; border-radius: 8px; }
+  .question-item-header { display: flex; min-height: 50px; align-items: center; gap: 8px; padding: 0 9px; }
+  .question-summary { display: flex; min-width: 0; flex: 1; align-items: center; gap: 9px; border: 0; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+  .question-type-icon { color: #8274ff; font-size: 15px; }
+  .question-summary-text { display: grid; gap: 3px; min-width: 0; }
+  .question-summary-text strong { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .question-summary-text small { color: #858995; font-size: 8px; }
+  .question-caret { margin-left: auto; color: #989aa5; }
+  .question-actions { display: flex; gap: 4px; }
+  .icon-button { width: 24px; height: 25px; border: 0; color: #b9bac4; background: transparent; cursor: pointer; }
+  .icon-button:disabled { opacity: .3; cursor: default; }
+  .remove-question { color: #ed5164; }
+  .question-editor-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; border-top: 1px solid #272830; }
+  .question-editor-fields[hidden] { display: none; }
+  .question-editor-fields label { display: grid; gap: 5px; color: #c4c5ce; font-size: 9px; font-weight: 600; }
+  .question-editor-fields input:not([type="checkbox"]), .question-editor-fields textarea { width: 100%; min-height: 30px; padding: 6px 8px; border: 1px solid #33343c; border-radius: 5px; color: #e5e5ec; background: #101115; font: inherit; font-size: 9px; }
+  .question-editor-fields textarea { min-height: 50px; resize: vertical; }
+  .question-type-row, .question-limits { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 10px; }
+  .question-type-row select { width: 100%; }
+  .required-control { display: flex !important; align-items: center; justify-content: space-between; }
+  .required-control input { accent-color: #7568e9; }
+  .question-wide-field { grid-column: 1 / -1; }
+  .add-question { display: flex; width: calc(100% - 24px); min-height: 37px; align-items: center; justify-content: space-between; margin: 5px 12px 0; padding: 0 12px; border: 0; border-radius: 6px; color: #d4d4dc; background: #191a20; font: inherit; font-size: 10px; font-weight: 650; cursor: pointer; }
+  .add-question strong { color: #8274ff; font-size: 16px; }
+  .add-question:disabled { opacity: .5; cursor: not-allowed; }
+  .settings-fields { display: grid; gap: 9px; padding: 12px; }
+  .setting-switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 6px; }
+  .setting-switch strong { font-size: 10px; }
+  .setting-switch input { width: 30px; height: 17px; flex: 0 0 auto; accent-color: #7669ed; }
+  .setting-label { margin-top: 4px; }
+  .settings-fields select[multiple] { min-height: 80px; }
+  .image-preview { display: grid; min-height: 45px; place-items: center; overflow: hidden; border: 1px solid #30313a; border-radius: 5px; color: #858995; background: #101115; font-size: 9px; }
+  .image-preview img { max-width: 100%; max-height: 130px; object-fit: contain; }
+  .settings-fields input[type="file"] { color: #9699a4; font-size: 9px; }
+  @media (max-width: 900px) { .editor-layout { grid-template-columns: minmax(0, 1fr); } .editor-settings { grid-row: 1; } }
+  @media (max-width: 720px) { .language-controls { align-items: stretch; flex-direction: column; } .language-add-control { width: 100%; } }
+  @media (max-width: 560px) { .editor-page-heading { align-items: flex-start; flex-direction: column; } .editor-actions { width: 100%; } .editor-actions button { flex: 1; } .position-summary { flex-wrap: wrap; } .editor-layout { gap: 8px; } .language-card-heading { align-items: flex-start; } .language-default-label { font-size: 8px; } .language-chip { max-width: 100%; min-height: 40px; } .language-chip-name { overflow: hidden; text-overflow: ellipsis; } .question-editor-fields { grid-template-columns: 1fr; } .question-wide-field { grid-column: auto; } }
+</style>

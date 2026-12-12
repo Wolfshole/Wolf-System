@@ -1,0 +1,335 @@
+---
+import TeamDashboardLayout from "../../../components/TeamDashboardLayout.astro";
+import {
+  fetchBotRoles,
+  hasManageGuildPermission,
+  readDashboardSession,
+} from "../../../lib/server/auth.mjs";
+import {
+  getBotGuilds,
+  getGuildTeamConfig,
+  getGuildTeamFeatures,
+  getTeamPositions,
+} from "../../../lib/server/db.mjs";
+import { defaultTeamFeatures } from "../../../lib/team-features.mjs";
+
+export const prerender = false;
+
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId } = Astro.params;
+if (!/^\d{17,20}$/.test(guildId || "")) return new Response("Ungültiger Server.", { status: 404 });
+
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+if (!manageableGuild || !hasManageGuildPermission(manageableGuild)) {
+  return new Response("Nur Server-Admins dürfen die Einrichtungstour öffnen.", { status: 403 });
+}
+const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return Astro.redirect(`/dashboard/${guildId}/teamverwaltung`);
+
+const [config, savedFeatures, positions] = await Promise.all([
+  getGuildTeamConfig(guildId),
+  getGuildTeamFeatures(guildId),
+  getTeamPositions(guildId),
+]);
+const features = { ...defaultTeamFeatures, ...savedFeatures };
+let roles = [];
+let roleLoadError = "";
+try {
+  roles = await fetchBotRoles(guildId);
+} catch (error) {
+  console.error(`[Dashboard] Teamrollen für Server ${guildId} konnten nicht geladen werden:`, error);
+  roleLoadError = error instanceof Error ? error.message : "Die Teamrollen konnten nicht geladen werden.";
+}
+const guild = {
+  id: manageableGuild.id,
+  name: botGuild.name || manageableGuild.name,
+  icon: botGuild.icon || manageableGuild.icon,
+};
+---
+
+<TeamDashboardLayout
+  user={session.user}
+  guild={guild}
+  activePage="start"
+  title="Einrichtungstour"
+>
+  <main class="setup-tour" data-setup-tour>
+    <header class="tour-heading">
+      <div>
+        <p class="tour-eyebrow">{guild.name} · ERSTE SCHRITTE</p>
+        <h1>Einrichtungstour</h1>
+        <p>Richte Teamzugriff und Bewerbungen für deinen Server ein. Du kannst diese Angaben später jederzeit ändern.</p>
+      </div>
+      <a class="tour-back" href={`/dashboard/${guildId}/teamverwaltung`}>Zur Teamverwaltung</a>
+    </header>
+
+    {roleLoadError ? <p class="tour-error" role="alert">Discord-Rollen konnten nicht geladen werden: {roleLoadError}</p> : null}
+
+    <div class="tour-progress" aria-label="Einrichtungsschritte">
+      <div><span>1</span><strong>Teamzugriff</strong></div>
+      <i></i>
+      <div><span>2</span><strong>Bewerbungen</strong></div>
+    </div>
+
+    <section class="tour-step" id="team-roles">
+      <header class="step-heading">
+        <span class="step-number">01</span>
+        <div><h2>Teamrollen festlegen</h2><p>Bestimme, wer Einstellungen verwalten darf und welche Rollen zum Team gehören.</p></div>
+      </header>
+      <form class="tour-form" data-role-form>
+        <label for="tour-lead-roles">Teamleitungen</label>
+        <select id="tour-lead-roles" name="leadRoleIds" multiple size="6" disabled={Boolean(roleLoadError)}>
+          {roles.map((role) => <option value={role.id} selected={config.leadRoleIds.includes(role.id)}>{role.name}</option>)}
+        </select>
+        <small>Server-Admins behalten immer Zugriff. Teamleitungen können Team-Anfragen verwalten.</small>
+
+        <label for="tour-rank-picker">Teamrang hinzufügen</label>
+        <div class="rank-picker">
+          <select id="tour-rank-picker" data-rank-picker disabled={Boolean(roleLoadError)}>
+            <option value="">Rolle auswählen</option>
+            {roles.map((role) => <option value={role.id}>{role.name}</option>)}
+          </select>
+          <button type="button" class="secondary-button" data-add-rank disabled={Boolean(roleLoadError)}>Hinzufügen</button>
+        </div>
+        <ol
+          class="rank-list"
+          data-rank-list
+          data-rank-ids={JSON.stringify(config.rankRoleIds)}
+          aria-label="Teamränge"
+        ></ol>
+        <p class="tour-status" data-role-status role="status" aria-live="polite"></p>
+        <button type="submit" class="primary-button" disabled={Boolean(roleLoadError)}>Teamrollen speichern <span>→</span></button>
+      </form>
+    </section>
+
+    <section class="tour-step" id="applications">
+      <header class="step-heading">
+        <span class="step-number">02</span>
+        <div><h2>Bewerbungs-System einrichten</h2><p>Erstelle eine offene Stelle, damit sich Mitglieder für dein Team bewerben können.</p></div>
+      </header>
+      {features.applications ? (
+        <form class="tour-form" data-position-form>
+          <label for="tour-position-title">Stellentitel</label>
+          <input id="tour-position-title" name="title" maxlength="100" required />
+          <label for="tour-position-description">Beschreibung</label>
+          <textarea id="tour-position-description" name="description" maxlength="2000"></textarea>
+          <label for="tour-position-rank">Zielrang (optional)</label>
+          <select id="tour-position-rank" name="rankRoleId">
+            <option value="">Kein Rang festgelegt</option>
+            {config.rankRoleIds.map((roleId) => {
+              const role = roles.find((entry) => entry.id === roleId);
+              return role ? <option value={role.id}>{role.name}</option> : null;
+            })}
+          </select>
+          <p class="tour-status" data-position-status role="status" aria-live="polite"></p>
+          <button type="submit" class="primary-button">Stelle veröffentlichen <span>→</span></button>
+          <a class="application-link" href={`/bewerbung/${guildId}`} target="_blank" rel="noreferrer">Öffentliche Bewerbungsseite öffnen ↗</a>
+        </form>
+      ) : (
+        <div class="tour-disabled">
+          <p>Das Bewerbungs-System ist derzeit deaktiviert.</p>
+          <a href={`/dashboard/${guildId}/teamverwaltung`}>Auf der Teamverwaltungsseite aktivieren</a>
+        </div>
+      )}
+      <div class="position-list" data-position-list>
+        {positions.length ? positions.map((position) => (
+          <article><strong>{position.title}</strong><span class:list={["position-status", { closed: !position.is_open }]}>{position.is_open ? "Offen" : "Geschlossen"}</span></article>
+        )) : <p>Noch keine Bewerbungsstellen angelegt.</p>}
+      </div>
+    </section>
+  </main>
+</TeamDashboardLayout>
+
+<script>
+  const tour = document.querySelector("[data-setup-tour]");
+  const api = `/api/dashboard/${location.pathname.split("/")[2]}/team`;
+
+  if (tour) {
+    const roleForm = tour.querySelector("[data-role-form]");
+    const rankPicker = tour.querySelector("[data-rank-picker]");
+    const rankList = tour.querySelector("[data-rank-list]");
+    const positionForm = tour.querySelector("[data-position-form]");
+    const positionList = tour.querySelector("[data-position-list]");
+    const roleNames = new Map(
+      Array.from(rankPicker?.options || [])
+        .filter((option) => option.value)
+        .map((option) => [option.value, option.textContent || option.value]),
+    );
+    let rankIds = [];
+
+    const send = async (payload) => {
+      const response = await fetch(api, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) throw new Error(await response.text() || "Speichern fehlgeschlagen.");
+      return response.json();
+    };
+
+    const renderRanks = () => {
+      rankList.replaceChildren();
+      for (const [index, roleId] of rankIds.entries()) {
+        const row = document.createElement("li");
+        row.className = "rank-row";
+        row.dataset.roleId = roleId;
+        const name = document.createElement("strong");
+        name.textContent = roleNames.get(roleId) || roleId;
+        const actions = document.createElement("div");
+        actions.className = "rank-actions";
+        for (const [label, offset] of [["↑", -1], ["↓", 1]]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "secondary-button";
+          button.textContent = label;
+          button.setAttribute("aria-label", offset < 0 ? "Rang nach oben" : "Rang nach unten");
+          button.disabled = index + offset < 0 || index + offset >= rankIds.length;
+          button.addEventListener("click", () => {
+            const reordered = [...rankIds];
+            const [moved] = reordered.splice(index, 1);
+            reordered.splice(index + offset, 0, moved);
+            rankIds = reordered;
+            renderRanks();
+          });
+          actions.append(button);
+        }
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "secondary-button";
+        remove.textContent = "Entfernen";
+        remove.addEventListener("click", () => {
+          rankIds = rankIds.filter((id) => id !== roleId);
+          renderRanks();
+        });
+        actions.append(remove);
+        row.append(name, actions);
+        rankList.append(row);
+      }
+
+      Array.from(rankPicker.options).forEach((option) => {
+        if (option.value) option.disabled = rankIds.includes(option.value);
+      });
+      const targetRank = positionForm?.elements.namedItem("rankRoleId");
+      if (targetRank) {
+        const selected = targetRank.value;
+        targetRank.replaceChildren(new Option("Kein Rang festgelegt", ""));
+        for (const roleId of rankIds) {
+          targetRank.add(new Option(roleNames.get(roleId) || roleId, roleId));
+        }
+        targetRank.value = rankIds.includes(selected) ? selected : "";
+      }
+    };
+
+    rankIds = JSON.parse(rankList.dataset.rankIds || "[]");
+    renderRanks();
+
+    tour.querySelector("[data-add-rank]").addEventListener("click", () => {
+      const roleId = rankPicker.value;
+      if (!roleId || rankIds.includes(roleId)) return;
+      rankIds = [...rankIds, roleId];
+      rankPicker.value = "";
+      renderRanks();
+    });
+
+    roleForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = tour.querySelector("[data-role-status]");
+      const button = roleForm.querySelector('button[type="submit"]');
+      button.disabled = true;
+      status.textContent = "";
+      try {
+        await send({
+          action: "configure",
+          leadRoleIds: Array.from(roleForm.elements.namedItem("leadRoleIds").selectedOptions, (option) => option.value),
+          rankRoleIds: rankIds,
+        });
+        status.textContent = "Teamrollen wurden gespeichert.";
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : "Teamrollen konnten nicht gespeichert werden.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    positionForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = tour.querySelector("[data-position-status]");
+      const button = positionForm.querySelector('button[type="submit"]');
+      const values = new FormData(positionForm);
+      button.disabled = true;
+      status.textContent = "";
+      try {
+        await send({
+          action: "position_create",
+          title: values.get("title"),
+          description: values.get("description"),
+          rankRoleId: values.get("rankRoleId"),
+        });
+        status.textContent = "Die Bewerbungsstelle wurde veröffentlicht.";
+        const item = document.createElement("article");
+        const title = document.createElement("strong");
+        title.textContent = String(values.get("title"));
+        const badge = document.createElement("span");
+        badge.className = "position-status";
+        badge.textContent = "Offen";
+        item.append(title, badge);
+        positionList.querySelector("p")?.remove();
+        positionList.prepend(item);
+        positionForm.reset();
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : "Bewerbungsstelle konnte nicht veröffentlicht werden.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+</script>
+
+<style>
+  .setup-tour { display: grid; max-width: 1000px; gap: 18px; margin: 0 auto; color: #e8e7ed; }
+  .tour-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+  .tour-eyebrow { margin: 0 0 7px; color: #a892ef; font-size: 10px; font-weight: 750; letter-spacing: .14em; }
+  .tour-heading h1 { margin: 0; font-size: clamp(26px, 4vw, 36px); letter-spacing: -.045em; }
+  .tour-heading p:not(.tour-eyebrow) { max-width: 620px; margin: 8px 0 0; color: #a1a1aa; font-size: 12px; line-height: 1.6; }
+  .tour-back, .application-link { color: #b9a2ff; font-size: 11px; }
+  .tour-progress { display: flex; align-items: center; gap: 12px; padding: 12px 15px; border: 1px solid #ffffff14; border-radius: 9px; background: #15161c; }
+  .tour-progress > div { display: flex; align-items: center; gap: 8px; color: #dedce6; font-size: 11px; }
+  .tour-progress > div span, .step-number { display: grid; width: 25px; height: 25px; place-items: center; border: 1px solid #7665d6; border-radius: 50%; color: #d3cbff; background: #242136; font-size: 10px; font-weight: 750; }
+  .tour-progress > i { height: 1px; flex: 1; background: #34313f; }
+  .tour-step { display: grid; gap: 16px; padding: 18px; border: 1px solid #ffffff16; border-radius: 10px; background: #15161c; }
+  .step-heading { display: flex; align-items: flex-start; gap: 12px; }
+  .step-number { flex: 0 0 25px; border-radius: 7px; }
+  .step-heading h2 { margin: 1px 0 5px; font-size: 15px; }
+  .step-heading p, .tour-form small, .tour-disabled p, .position-list > p { margin: 0; color: #a1a1aa; font-size: 11px; line-height: 1.6; }
+  .tour-form { display: grid; max-width: 650px; gap: 9px; }
+  .tour-form label { margin-top: 3px; color: #d7d6de; font-size: 11px; font-weight: 650; }
+  .tour-form select, .tour-form input, .tour-form textarea { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid #34323f; border-radius: 7px; color: #e6e2ef; background: #111218; font: inherit; font-size: 11px; }
+  .tour-form select[multiple] { height: auto; }
+  .tour-form textarea { min-height: 75px; resize: vertical; }
+  .tour-form button { justify-self: start; }
+  .tour-form button:disabled { opacity: .6; cursor: not-allowed; }
+  .rank-picker { display: flex; gap: 8px; }
+  .rank-picker select { flex: 1; }
+  .primary-button, .secondary-button { min-height: 34px; padding: 0 11px; border: 1px solid #7864d8; border-radius: 7px; color: #fff; background: #6356b9; font: inherit; font-size: 10px; font-weight: 650; cursor: pointer; }
+  .secondary-button { border-color: #3a3944; color: #d0ced8; background: #202127; }
+  .rank-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  :global(.rank-row) { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid #30313b; border-radius: 7px; background: #111218; }
+  :global(.rank-row strong) { font-size: 11px; }
+  :global(.rank-actions) { display: flex; gap: 5px; }
+  :global(.rank-actions .secondary-button) { min-height: 28px; }
+  .tour-status { min-height: 16px; margin: 0; color: #a7dfb7; font-size: 11px; overflow-wrap: anywhere; }
+  .tour-error { margin: 0; padding: 11px 13px; border: 1px solid #623a39; border-radius: 7px; color: #f0b5ac; background: #2a1c1c; font-size: 11px; overflow-wrap: anywhere; }
+  .tour-disabled { display: grid; gap: 8px; padding: 13px; border: 1px solid #5a4831; border-radius: 7px; background: #241e16; }
+  .position-list { display: grid; gap: 7px; padding-top: 12px; border-top: 1px solid #ffffff12; }
+  .position-list :global(article) { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border: 1px solid #ffffff12; border-radius: 7px; background: #111218; }
+  .position-list :global(article strong) { font-size: 11px; }
+  :global(.position-status) { padding: 4px 7px; border-radius: 5px; color: #91d6aa; background: #1d3024; font-size: 10px; }
+  :global(.position-status.closed) { color: #b6b4c0; background: #292a31; }
+  @media (max-width: 600px) {
+    .tour-heading { flex-direction: column; }
+    .tour-progress { align-items: flex-start; flex-direction: column; }
+    .tour-progress > i { width: 1px; height: 12px; flex: 0 0 12px; margin-left: 12px; }
+    .rank-picker { align-items: stretch; flex-direction: column; }
+  }
+</style>

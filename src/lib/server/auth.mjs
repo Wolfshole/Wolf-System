@@ -254,12 +254,94 @@ export async function fetchBotGuildChannels(guildId) {
   const channels = await response.json();
   return channels
     .filter((channel) => channel.type === 0 || channel.type === 4 || channel.type === 5)
-    .map(({ id, name, type }) => ({ id, name, type }));
+    .map(({ id, name, type, topic }) => ({ id, name, type, topic: topic || "" }));
 }
 
 export async function fetchBotTextChannels(guildId) {
   return (await fetchBotGuildChannels(guildId))
     .filter((channel) => channel.type === 0 || channel.type === 5);
+}
+
+export async function fetchBotGuildMember(guildId, userId) {
+  const token = process.env.TOKEN;
+  if (!token) throw new Error("TOKEN fehlt in der .env.");
+
+  const response = await fetch(
+    `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(userId)}`,
+    { headers: { Authorization: `Bot ${token}` } },
+  );
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(`Discord-Mitglied konnte nicht geladen werden (HTTP ${response.status}).`);
+  }
+  const member = await response.json();
+  return {
+    userId: member.user.id,
+    username: member.user.global_name || member.user.username,
+    avatar: member.user.avatar || null,
+    roles: member.roles,
+  };
+}
+
+export async function setBotGuildMemberRank(guildId, userId, rankRoleIds, selectedRankRoleId) {
+  const member = await fetchBotGuildMember(guildId, userId);
+  if (!member) return false;
+  const retainedRoles = member.roles.filter((roleId) => !rankRoleIds.includes(roleId));
+  if (selectedRankRoleId) retainedRoles.push(selectedRankRoleId);
+
+  return setBotGuildMemberRoles(guildId, userId, retainedRoles);
+}
+
+export async function setBotGuildMemberRoles(guildId, userId, roleIds) {
+  const token = process.env.TOKEN;
+  if (!token) throw new Error("TOKEN fehlt in der .env.");
+  const response = await fetch(
+    `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(userId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ roles: [...new Set(roleIds)] }),
+    },
+  );
+  if (response.status === 404) return false;
+  if (!response.ok) {
+    throw new Error(`Discord-Rollen konnten nicht geändert werden (HTTP ${response.status}).`);
+  }
+  return true;
+}
+
+export async function fetchBotGuildMembers(guildId) {
+  const token = process.env.TOKEN;
+  if (!token) throw new Error("TOKEN fehlt in der .env.");
+
+  const members = [];
+  let after = "";
+  while (true) {
+    const url = new URL(
+      `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members`,
+    );
+    url.searchParams.set("limit", "1000");
+    if (after) url.searchParams.set("after", after);
+    const response = await fetch(url, {
+      headers: { Authorization: `Bot ${token}` },
+    });
+    if (!response.ok) {
+      throw new Error(`Discord-Teammitglieder konnten nicht geladen werden (HTTP ${response.status}).`);
+    }
+
+    const page = await response.json();
+    members.push(...page.map((member) => ({
+      userId: member.user.id,
+      username: member.user.global_name || member.user.username,
+      avatar: member.user.avatar || null,
+      roles: member.roles,
+    })));
+    if (page.length < 1000) return members;
+    after = page[page.length - 1].user.id;
+  }
 }
 
 export async function fetchBotRoles(guildId) {

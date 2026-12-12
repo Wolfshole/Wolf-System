@@ -1,6 +1,6 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require("discord.js");
 
-const { getModerationCommandAccess } = require("../utils/api");
+const { getModerationCommandAccess, recordModerationActivity } = require("../utils/api");
 const {
   BLACKLISTED_TARGET_ERROR,
   fetchGuildMemberForModeration,
@@ -65,6 +65,13 @@ module.exports = {
 
     try {
       await interaction.guild.members.ban(target, { reason });
+      void recordModerationActivity({
+        guildId,
+        moderatorId: interaction.user.id,
+        targetId: target.id,
+        action: "ban",
+        reason,
+      });
       await interaction.reply({
         content: `✅ ${target.tag} wurde gebannt.\n**Grund:** ${reason}`,
         ephemeral: true,

@@ -6,6 +6,7 @@ const {
 
 const {
   getModerationCommandAccess,
+  recordModerationActivity,
   removeTemporaryBan,
   scheduleTemporaryBan,
   storeWarning,
@@ -127,6 +128,13 @@ module.exports = {
       guildId,
       userId: target.id,
       moderatorId: interaction.user.id,
+      reason,
+    });
+    void recordModerationActivity({
+      guildId,
+      moderatorId: interaction.user.id,
+      targetId: target.id,
+      action: "warn",
       reason,
     });
 

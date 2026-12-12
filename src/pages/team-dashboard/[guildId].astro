@@ -1,0 +1,348 @@
+---
+import TeamDashboardLayout from "../../components/TeamDashboardLayout.astro";
+import {
+  fetchBotGuildMember,
+  fetchBotRoles,
+  hasManageGuildPermission,
+  readDashboardSession,
+} from "../../lib/server/auth.mjs";
+import {
+  getBotGuilds,
+  getGuildTeamConfig,
+  getGuildTeamFeatures,
+} from "../../lib/server/db.mjs";
+import { defaultTeamFeatures } from "../../lib/team-features.mjs";
+
+export const prerender = false;
+
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId } = Astro.params;
+if (!/^\d{17,20}$/.test(guildId || "")) return new Response("Ungültiger Server.", { status: 404 });
+
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+const botGuild = manageableGuild || (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const [teamConfig, member] = await Promise.all([
+  getGuildTeamConfig(guildId),
+  fetchBotGuildMember(guildId, session.user.id),
+]);
+const isAdmin = Boolean(manageableGuild && hasManageGuildPermission(manageableGuild));
+const isLead = Boolean(member?.roles.some((roleId) => teamConfig.leadRoleIds.includes(roleId)));
+const isTeamMember = Boolean(member && (
+  isAdmin ||
+  isLead ||
+  member.roles.some((roleId) => teamConfig.rankRoleIds.includes(roleId))
+));
+if (!isTeamMember) return new Response("Du hast keinen Zugriff auf das Team-Dashboard.", { status: 403 });
+const features = { ...defaultTeamFeatures, ...(await getGuildTeamFeatures(guildId)) };
+if (!features.team_profile && !isAdmin) {
+  return new Response("Das Team-Dashboard ist derzeit deaktiviert.", { status: 403 });
+}
+
+const guild = {
+  id: manageableGuild?.id || botGuild.guild_id,
+  name: botGuild.name,
+  icon: botGuild.icon,
+};
+const roles = await fetchBotRoles(guildId);
+const canLead = isAdmin || isLead;
+const enabledFeatures = {
+  ...(features),
+};
+---
+
+<TeamDashboardLayout
+  user={session.user}
+  guild={guild}
+  activePage="start"
+  title="Start"
+>
+  <main
+    class="team-site"
+    data-team-site
+    data-api={`/api/dashboard/${guildId}/team`}
+    data-can-lead={String(canLead)}
+    data-is-admin={String(isAdmin)}
+  >
+    <header class="team-site-header">
+      <div><p class="eyebrow">{guild.name} · INTERNER BEREICH</p><h1>{guild.name}</h1><p class="subtitle">Alles für die tägliche Zusammenarbeit an einem Ort.</p></div>
+      <a class="back-link" href={`/dashboard/${guildId}/teamverwaltung`}>Teamverwaltung einrichten ↗</a>
+    </header>
+    <p class="team-refresh-status" data-team-refresh-status role="status" aria-live="polite"></p>
+
+    <section class="home-dashboard-grid">
+      <section class="team-card posts-card">
+        <header class="posts-heading">
+          <div><h2>Posts</h2><p>Neuigkeiten und Hinweise für das Team.</p></div>
+          <button type="button" class="primary-button" disabled title="Die Post-Funktion wird später angebunden.">＋ Neuer Post</button>
+        </header>
+        <div class="posts-empty">
+          <span class="posts-empty-icon">▤</span>
+          <strong>Noch keine Posts</strong>
+          <p>Teile Neuigkeiten, Regeln oder Hinweise mit deinem Team.</p>
+        </div>
+      </section>
+      {canLead ? (
+        <aside class="team-card leadership-card">
+          <header class="posts-heading"><div><h2>Offen für Leitungen</h2><p>Bereiche, die deine Aufmerksamkeit brauchen.</p></div><span class="card-icon">☷</span></header>
+          <a class="leadership-link" href={`/team-dashboard/${guildId}/probezeiten`}><span class="leadership-icon warning">◷</span><span><strong>Probezeiten prüfen</strong><small>Offene Entscheidungen ansehen</small></span><b>›</b></a>
+          <a class="leadership-link" href={`/team-dashboard/${guildId}/kummerkasten`}><span class="leadership-icon danger">▣</span><span><strong>Kummerkasten</strong><small>Vertrauliche Anliegen ansehen</small></span><b>›</b></a>
+          {enabledFeatures.applications ? <a class="leadership-link" href={`/team-dashboard/${guildId}/eingang`}><span class="leadership-icon">♙</span><span><strong>Bewerbungseingang</strong><small>Eingegangene Bewerbungen prüfen</small></span><b>›</b></a> : null}
+        </aside>
+      ) : null}
+    </section>
+
+    <div class="team-overview-grid">
+      <section id="abwesenheit" class="team-card">
+        <div class="section-heading">
+          <div><span class="card-icon">◷</span><div><h2>Abwesenheit</h2><p>Melde eine vorübergehend eingeschränkte Verfügbarkeit.</p></div></div>
+          <span class="feature-state" data-feature-state="absences">Aktiv</span>
+        </div>
+        {enabledFeatures.absences ? (
+          <form data-team-action="availability">
+            <label for="absence-status">Status</label>
+            <select id="absence-status" name="status"><option value="active">Verfügbar</option><option value="limited">Vorübergehend eingeschränkt</option></select>
+            <label for="absence-note">Notiz (optional)</label>
+            <textarea id="absence-note" name="note" maxlength="250" placeholder="z. B. bis Freitag weniger erreichbar"></textarea>
+            <p class="form-status" data-team-form-status role="status"></p>
+            <button type="submit" class="primary-button">Status speichern</button>
+          </form>
+        ) : <p class="muted">Dieses Modul ist derzeit deaktiviert.</p>}
+      </section>
+
+      <section id="teammitglieder" class="team-card roster-card">
+        <div class="section-heading">
+          <div><span class="card-icon">♧</span><div><h2>Teammitglieder</h2><p>Ränge und Verfügbarkeit auf einen Blick.</p></div></div>
+          <span data-team-count class="count-pill">…</span>
+        </div>
+        <div class="data-list" data-team-roster><p class="muted">Team wird geladen …</p></div>
+      </section>
+    </div>
+
+    {canLead ? (
+      <>
+        {enabledFeatures.tickets ? (
+          <section id="tickets" class="team-card full-card">
+            <div class="section-heading">
+              <div><span class="card-icon">▣</span><div><h2>Offene Tickets</h2><p>Ordne Support-Tickets den Teammitgliedern zu.</p></div></div>
+            </div>
+            <div class="data-list" data-team-tickets><p class="muted">Tickets werden geladen …</p></div>
+          </section>
+        ) : null}
+
+        {enabledFeatures.activity ? (
+          <section id="aktivitaet" class="team-card full-card">
+            <div class="section-heading">
+              <div><span class="card-icon">⌁</span><div><h2>Moderationsaktivität</h2><p>Letzte protokollierte Moderationsaktionen.</p></div></div>
+            </div>
+            <div class="data-list" data-team-activity><p class="muted">Aktivitäten werden geladen …</p></div>
+          </section>
+        ) : null}
+      </>
+    ) : null}
+  </main>
+</TeamDashboardLayout>
+
+<script define:vars={{ roleNames: Object.fromEntries(roles.map((role) => [role.id, role.name])) }}>
+  const root = document.querySelector("[data-team-site]");
+  if (root) {
+    const api = root.dataset.api;
+    const canLead = root.dataset.canLead === "true";
+    const escapeText = (value) => String(value ?? "");
+    const el = (tag, className, text) => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      node.textContent = text || "";
+      return node;
+    };
+    const send = async (payload) => {
+      const response = await fetch(api, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response.json();
+    };
+    const status = (form, message) => {
+      const output = form.querySelector("[data-team-form-status]");
+      if (output) output.textContent = message;
+    };
+    const refresh = async () => {
+      const refreshStatus = root.querySelector("[data-team-refresh-status]");
+      if (refreshStatus) refreshStatus.textContent = "Aktualisiert …";
+      try {
+        const response = await fetch(api);
+        if (!response.ok) throw new Error(await response.text());
+        const data = await response.json();
+        const availability = root.querySelector('[data-team-action="availability"]');
+        if (availability) {
+          availability.elements.namedItem("status").value = data.ownStatus.status;
+          availability.elements.namedItem("note").value = data.ownStatus.note || "";
+        }
+
+        const roster = root.querySelector("[data-team-roster]");
+        roster.replaceChildren();
+        const members = data.teamMembers || [];
+        root.querySelector("[data-team-count]").textContent = String(members.length);
+        if (!members.length) roster.append(el("p", "muted", "Noch keine Mitglieder mit Teamrang konfiguriert."));
+        members.forEach((member) => {
+          const row = el("article", "data-row");
+          const info = el("div", "row-info");
+          info.append(el("strong", "", escapeText(member.username)));
+          const rankId = member.roles.find((id) => data.config.rankRoleIds.includes(id));
+          info.append(el("span", "", rankNames[rankId] || "Teamleitung"));
+          const availability = member.status.status === "limited"
+            ? `Eingeschränkt verfügbar${member.status.note ? ` · ${member.status.note}` : ""}`
+            : "Verfügbar";
+          info.append(el("small", "", availability));
+          row.append(info);
+          if (canLead && data.features.ranks) {
+            const controls = el("div", "row-controls");
+            const rank = document.createElement("select");
+            rank.append(new Option("Rang entfernen", ""));
+            data.config.rankRoleIds.forEach((roleId) => {
+              if (roleNames[roleId]) rank.append(new Option(roleNames[roleId], roleId));
+            });
+            rank.value = rankId || "";
+            const save = el("button", "secondary-button", "Rang speichern");
+            save.type = "button";
+            save.onclick = async () => {
+              save.disabled = true;
+              try {
+                await send({ action: "change_rank", userId: member.userId, rankRoleId: rank.value });
+                await refresh();
+              } catch (error) {
+                window.alert(error.message);
+              } finally {
+                save.disabled = false;
+              }
+            };
+            controls.append(rank, save);
+            row.append(controls);
+          }
+          roster.append(row);
+        });
+
+        if (canLead) {
+          const tickets = root.querySelector("[data-team-tickets]");
+          if (tickets) {
+            tickets.replaceChildren();
+            (data.tickets || []).forEach((ticket) => {
+            const row = el("article", "data-row");
+            row.append(el("strong", "", `#${ticket.name}`));
+            const assign = document.createElement("select");
+            assign.append(new Option("Nicht zugewiesen", ""));
+            members.forEach((member) => assign.append(new Option(member.username, member.userId)));
+            assign.value = ticket.assignedUserId;
+            assign.onchange = async () => {
+              if (!assign.value) return;
+              try {
+                await send({ action: "assign_ticket", channelId: ticket.id, userId: assign.value });
+              } catch (error) {
+                window.alert(error instanceof Error ? error.message : "Ticket konnte nicht zugewiesen werden.");
+              }
+            };
+            row.append(assign);
+              tickets.append(row);
+            });
+            if (!data.tickets?.length) tickets.append(el("p", "muted", "Keine offenen Tickets."));
+          }
+
+          const activity = root.querySelector("[data-team-activity]");
+          if (activity) {
+            activity.replaceChildren();
+            (data.activity || []).forEach((entry) => {
+              const row = el("article", "data-row");
+              row.append(el("strong", "", entry.action));
+              row.append(el("span", "", `${entry.moderator_id} → ${entry.target_id || "—"} · ${entry.reason || "Kein Grund"}`));
+              activity.append(row);
+            });
+            if (!data.activity?.length) activity.append(el("p", "muted", "Noch keine protokollierten Moderationsaktionen."));
+          }
+        }
+        if (refreshStatus) refreshStatus.textContent = "";
+      } catch (error) {
+        if (refreshStatus) refreshStatus.textContent = error instanceof Error ? error.message : "Laden fehlgeschlagen.";
+      }
+    };
+
+    root.querySelectorAll('form[data-team-action="availability"]').forEach((form) => {
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const values = new FormData(form);
+        try {
+          await send({ action: "availability", status: values.get("status"), note: values.get("note") });
+          status(form, "Verfügbarkeit gespeichert.");
+          await refresh();
+        } catch (error) {
+          status(form, error instanceof Error ? error.message : "Speichern fehlgeschlagen.");
+        }
+      });
+    });
+    void refresh();
+  }
+</script>
+
+<style>
+  .team-site { max-width: 1450px; margin: 0 auto; display: grid; gap: 18px; }
+  .team-site-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+  .back-link, .text-link { color: #b7a3ff; font-size: 11px; text-decoration: none; }
+  .eyebrow { margin: 23px 0 7px; color: #9e8bed; font-size: 9px; font-weight: 750; letter-spacing: .14em; }
+  .team-site h1 { margin: 0; font-size: clamp(30px, 5vw, 40px); letter-spacing: -.04em; }
+  .subtitle, .section-heading p { margin: 6px 0 0; color: #92919e; font-size: 11px; }
+  .member-chip, .count-pill { padding: 8px 11px; border: 1px solid #34313e; border-radius: 999px; color: #cbc3e8; background: #1b1924; font-size: 10px; }
+  .team-tabs { display: flex; align-items: center; gap: 18px; padding: 12px 14px; border: 1px solid #2d2e37; border-radius: 9px; background: #17181f; }
+  .team-tabs a { color: #c2bfca; font-size: 10px; text-decoration: none; }
+  .team-tabs a:hover { color: #c6b3ff; }
+  .team-tabs [role="status"] { margin-left: auto; color: #d7b6a8; font-size: 9px; }
+  .home-dashboard-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .34fr); align-items: start; gap: 14px; }
+  .posts-card { padding: 0; overflow: hidden; }
+  .posts-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 18px; }
+  .posts-heading h2 { margin: 0; color: #e8e7ed; font-size: 15px; }
+  .posts-heading p { margin: 5px 0 0; color: #9899a5; font-size: 10px; }
+  .posts-card .primary-button { min-height: 31px; padding: 0 10px; border-radius: 6px; font-size: 10px; }
+  .posts-card .primary-button:disabled { opacity: .9; cursor: not-allowed; }
+  .posts-empty { display: grid; min-height: 145px; justify-items: center; align-content: center; padding: 20px; border-top: 1px solid #ffffff12; text-align: center; }
+  .posts-empty-icon { display: grid; width: 34px; height: 34px; margin-bottom: 8px; place-items: center; border: 1px solid #ffffff18; border-radius: 50%; color: #a4a4b0; background: #1b1c23; }
+  .posts-empty strong { color: #dedee6; font-size: 12px; }
+  .posts-empty p { max-width: 220px; margin: 6px 0 0; color: #999ba6; font-size: 10px; line-height: 1.5; }
+  .leadership-card { display: grid; gap: 7px; padding: 8px; }
+  .leadership-card .posts-heading { padding: 9px 9px 12px; }
+  .leadership-link { display: flex; min-width: 0; align-items: center; gap: 9px; padding: 10px; border: 1px solid #ffffff0f; border-radius: 7px; color: inherit; background: #15161d; text-decoration: none; }
+  .leadership-link:hover { border-color: #ffffff25; background: #1a1b23; }
+  .leadership-icon { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border-radius: 7px; background: #302718; }
+  .leadership-icon.warning { color: #e8b34f; }
+  .leadership-icon.danger { color: #f27b8b; background: #321d24; }
+  .leadership-link > span:nth-child(2) { display: grid; min-width: 0; gap: 3px; flex: 1; }
+  .leadership-link strong { overflow: hidden; color: #d9d9e1; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .leadership-link small { color: #989aa5; font-size: 9px; }
+  .leadership-link > b { color: #858794; font-size: 17px; font-weight: 400; }
+  .team-overview-grid { display: grid; grid-template-columns: minmax(270px, .7fr) minmax(0, 1.3fr); gap: 14px; align-items: start; }
+  .team-card { min-width: 0; padding: 18px; border: 1px solid #2d2e37; border-radius: 11px; background: linear-gradient(145deg, #191a22, #15161c); }
+  .full-card { display: grid; gap: 13px; }
+  .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+  .section-heading > div { display: flex; align-items: center; gap: 11px; }
+  .card-icon { width: 36px; height: 36px; flex: 0 0 36px; display: grid; place-items: center; border-radius: 9px; color: #a995ed; background: #242132; font-size: 16px; }
+  .team-card h2 { margin: 0; font-size: 14px; }
+  .team-card form { display: grid; gap: 8px; }
+  .team-card label { margin-top: 7px; color: #c1bdca; font-size: 10px; }
+  .team-card textarea, .team-card select { width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid #34323f; border-radius: 7px; color: #e6e2ef; background: #15151d; font: inherit; font-size: 10px; }
+  .team-card textarea { min-height: 78px; resize: vertical; }
+  .primary-button, .secondary-button { min-height: 33px; padding: 0 11px; border: 1px solid #765fc0; border-radius: 7px; color: #f7f4ff; background: #5e4d9d; font: inherit; font-size: 10px; cursor: pointer; }
+  .secondary-button { border-color: #3a3748; color: #d6d2e0; background: #22212b; }
+  .form-status { min-height: 14px; margin: 3px 0; color: #b8e4c4; font-size: 10px; }
+  .data-list { display: grid; gap: 8px; }
+  .data-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 11px; border: 1px solid #30313b; border-radius: 8px; background: #14151b; font-size: 10px; }
+  .row-info { display: grid; min-width: 0; gap: 4px; }
+  .row-info strong { color: #e0dde8; }
+  .row-info span, .row-info small, .data-row > span { color: #93919f; line-height: 1.5; overflow-wrap: anywhere; }
+  .row-controls { display: flex; gap: 7px; }
+  .data-row select { width: auto; min-width: 150px; }
+  .application-row { align-items: flex-start; flex-wrap: wrap; }
+  .muted { color: #8d8b98; font-size: 10px; line-height: 1.6; }
+  .feature-state { padding: 4px 7px; border-radius: 5px; color: #78d6a0; background: #183125; font-size: 9px; }
+  @media (max-width: 900px) { .home-dashboard-grid { grid-template-columns: minmax(0, 1fr); } .leadership-card { grid-template-columns: repeat(2, minmax(0, 1fr)); } .leadership-card .posts-heading { grid-column: 1 / -1; } }
+  @media (max-width: 760px) { .team-overview-grid { grid-template-columns: 1fr; } .team-site-header { align-items: flex-start; flex-direction: column; } .team-tabs { overflow-x: auto; } .team-tabs a { white-space: nowrap; } .data-row { align-items: stretch; flex-direction: column; } .row-controls { flex-direction: column; } .data-row select { width: 100%; } .section-heading { flex-direction: column; } .leadership-card { grid-template-columns: minmax(0, 1fr); } .leadership-card .posts-heading { grid-column: auto; } }
+</style>

@@ -195,6 +195,10 @@ async function createTicket(interaction, panelId) {
       await interaction.editReply("Das Ticket-System ist noch nicht vollständig eingerichtet.");
       return;
     }
+    if (!ticketConfig.transcriptChannelId) {
+      await interaction.editReply("Das Transcript-Archiv ist noch nicht eingerichtet. Bitte den Serveradmin, im Ticket-Dashboard einen Archivkanal auszuwählen.");
+      return;
+    }
 
     const existing = guild.channels.cache.find((channel) =>
       channel.type === ChannelType.GuildText &&
@@ -211,6 +215,20 @@ async function createTicket(interaction, panelId) {
       await interaction.editReply("Die Ticket-Kategorie oder Support-Rolle existiert nicht mehr. Bitte den Serveradmin um eine Aktualisierung.");
       return;
     }
+    let transcriptChannel;
+    try {
+      transcriptChannel = await guild.channels.fetch(ticketConfig.transcriptChannelId);
+    } catch (error) {
+      console.error("[Ticket] Transcript-Archivkanal konnte nicht geladen werden:", error);
+    }
+    if (
+      !transcriptChannel ||
+      (transcriptChannel.type !== ChannelType.GuildText &&
+        transcriptChannel.type !== ChannelType.GuildAnnouncement)
+    ) {
+      await interaction.editReply("Der Transcript-Archivkanal ist ungültig. Bitte den Serveradmin, ihn im Ticket-Dashboard zu aktualisieren.");
+      return;
+    }
 
     const username = interaction.user.username
       .toLowerCase()
@@ -221,7 +239,7 @@ async function createTicket(interaction, panelId) {
       name: `ticket-${username}`,
       type: ChannelType.GuildText,
       parent: category.id,
-      topic: `wolf-ticket:open:${interaction.user.id}:${supportRole.id}`,
+      topic: `wolf-ticket:open:${interaction.user.id}:${supportRole.id}:${transcriptChannel.id}`,
       permissionOverwrites: [
         {
           id: guild.id,
@@ -274,13 +292,28 @@ async function closeTicket(interaction) {
   await interaction.deferReply({ ephemeral: true });
 
   const channel = interaction.channel;
-  const match = channel?.topic?.match(/^wolf-ticket:open:(\d{17,20}):(\d{17,20})$/);
+  const match = channel?.topic?.match(/^wolf-ticket:open:(\d{17,20}):(\d{17,20})(?::(\d{17,20}))?$/);
   if (!match) {
     await interaction.editReply("Dieser Kanal ist kein offenes Wolf-Ticket.");
     return;
   }
 
-  const [, ownerId, supportRoleId] = match;
+  const [, ownerId, supportRoleId, savedTranscriptChannelId] = match;
+  let transcriptChannelId = savedTranscriptChannelId;
+  if (!transcriptChannelId) {
+    try {
+      const settings = await getGuildSettings(interaction.guild.id);
+      transcriptChannelId = settings.tickets.transcriptChannelId;
+    } catch (error) {
+      console.error("[Ticket] Transcript-Archiv-Einstellungen konnten nicht geladen werden:", error);
+      await interaction.editReply("Die Archiv-Einstellungen konnten nicht geladen werden. Das Ticket blieb offen; bitte versuche es erneut.");
+      return;
+    }
+  }
+  if (!transcriptChannelId) {
+    await interaction.editReply("Es ist kein Transcript-Archivkanal eingerichtet. Bitte den Serveradmin, einen Kanal im Ticket-Dashboard auszuwählen. Das Ticket blieb offen.");
+    return;
+  }
   const memberRoles = interaction.member?.roles;
   const hasSupportRole = Array.isArray(memberRoles)
     ? memberRoles.includes(supportRoleId)
@@ -302,15 +335,31 @@ async function closeTicket(interaction) {
   }
 
   const transcriptName = `ticket-${channel.id}-transcript.html`;
+  let archiveChannel;
   try {
-    await channel.send({
-      content: "HTML-Transcript für das Support-Team.",
+    archiveChannel = await interaction.guild.channels.fetch(transcriptChannelId);
+  } catch (error) {
+    console.error("[Ticket] Transcript-Archivkanal konnte nicht geladen werden:", error);
+  }
+  if (
+    !archiveChannel ||
+    archiveChannel.id === channel.id ||
+    (archiveChannel.type !== ChannelType.GuildText &&
+      archiveChannel.type !== ChannelType.GuildAnnouncement)
+  ) {
+    await interaction.editReply("Der konfigurierte Transcript-Archivkanal ist ungültig. Bitte den Serveradmin, ihn im Ticket-Dashboard zu aktualisieren. Das Ticket blieb offen.");
+    return;
+  }
+
+  try {
+    await archiveChannel.send({
+      content: `HTML-Transcript für #${channel.name} (Ticket-ID: ${channel.id}).`,
       files: [new AttachmentBuilder(transcript.buffer, { name: transcriptName })],
       allowedMentions: { parse: [] },
     });
   } catch (error) {
-    console.error("[Ticket] Transcript konnte nicht im Ticketkanal gespeichert werden:", error);
-    await interaction.editReply("Das Transcript konnte nicht im Ticketkanal gespeichert werden. Das Ticket blieb offen; prüfe, ob Wolf Dateien senden darf.");
+    console.error("[Ticket] Transcript konnte nicht im Archivkanal gespeichert werden:", error);
+    await interaction.editReply("Das Transcript konnte nicht im Archivkanal gespeichert werden. Das Ticket blieb offen; prüfe, ob Wolf dort Nachrichten und Dateien senden darf.");
     return;
   }
 
@@ -325,30 +374,47 @@ async function closeTicket(interaction) {
     console.warn(`[Ticket] Transcript-DM konnte nicht zugestellt werden (${ownerId}):`, error.message);
   }
 
-  await channel.permissionOverwrites.edit(ownerId, {
-    ViewChannel: false,
-    SendMessages: false,
-    ReadMessageHistory: false,
-    AttachFiles: false,
-    AddReactions: false,
-  });
-  await channel.permissionOverwrites.edit(supportRoleId, {
-    ViewChannel: true,
-    SendMessages: false,
-    ReadMessageHistory: true,
-    AttachFiles: false,
-    AddReactions: false,
-  });
-  await channel.setTopic(`wolf-ticket:closed:${ownerId}:${supportRoleId}`);
-  await channel.setName(`geschlossen-${channel.name}`.slice(0, 100));
-  await interaction.message.edit({ components: [] });
+  try {
+    await channel.delete("Ticket geschlossen; Transcript im Archivkanal gespeichert");
+  } catch (error) {
+    console.error("[Ticket] Archiviertes Ticket konnte nicht gelöscht werden:", error);
+    try {
+      await channel.permissionOverwrites.edit(ownerId, {
+        ViewChannel: false,
+        SendMessages: false,
+        ReadMessageHistory: false,
+        AttachFiles: false,
+        AddReactions: false,
+      });
+      await channel.permissionOverwrites.edit(supportRoleId, {
+        ViewChannel: true,
+        SendMessages: false,
+        ReadMessageHistory: true,
+        AttachFiles: false,
+        AddReactions: false,
+      });
+      await channel.setTopic(`wolf-ticket:closed:${ownerId}:${supportRoleId}`);
+      await channel.setName(`geschlossen-${channel.name}`.slice(0, 100));
+      await interaction.message.edit({ components: [] });
+    } catch (closeError) {
+      console.error("[Ticket] Archiviertes Ticket konnte nach fehlgeschlagener Löschung nicht gesperrt werden:", closeError);
+      await interaction.editReply("Das Transcript wurde archiviert, aber der Ticketkanal konnte weder gelöscht noch gesperrt werden. Bitte prüfe Wolfs Kanalberechtigungen.");
+      return;
+    }
+    const deliveryStatus = transcriptSentToRequester
+      ? "Das Transcript wurde dir zusätzlich per DM gesendet."
+      : "Die DM-Zustellung ist fehlgeschlagen; die Team-Kopie liegt im Archivkanal.";
+    await interaction.editReply(`Das Transcript wurde archiviert. Der Ticketkanal konnte nicht gelöscht werden und wurde geschlossen. ${deliveryStatus}`);
+    return;
+  }
+
   const deliveryStatus = transcriptSentToRequester
-    ? "Das Transcript wurde dir per DM gesendet."
-    : "Die DM-Zustellung ist fehlgeschlagen; das Team kann das Transcript im geschlossenen Ticket öffnen.";
+    ? "Das Transcript wurde dir zusätzlich per DM gesendet."
+    : "Die DM-Zustellung ist fehlgeschlagen; die Team-Kopie liegt im Archivkanal.";
   const truncationStatus = transcript.truncated
     ? " Das Transcript wurde wegen der Nachrichten- oder Dateigrößenbegrenzung gekürzt."
     : "";
-  await interaction.editReply(`Das Ticket wurde geschlossen. Der Ersteller kann den Kanal nicht mehr sehen; das Team behält den Verlauf. ${deliveryStatus}${truncationStatus}`);
+  await interaction.editReply(`Das Ticket wurde archiviert und der Kanal gelöscht. ${deliveryStatus}${truncationStatus}`);
 }
 
 async function handleTicketButton(interaction) {

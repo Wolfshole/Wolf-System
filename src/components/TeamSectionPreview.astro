@@ -1,0 +1,983 @@
+---
+const {
+  guild,
+  user,
+  section,
+  title,
+  canLead = false,
+  canReviewApplications = canLead,
+  isAdmin = false,
+  roles = [],
+  featureEnabled = true,
+} = Astro.props;
+
+const userAvatar = user.avatar
+  ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128`
+  : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(user.id) >> 22n) % 6}.png`;
+const weekStart = new Date();
+weekStart.setHours(0, 0, 0, 0);
+weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+const weekDays = weekdays.map((label, index) => {
+  const date = new Date(weekStart);
+  date.setDate(weekStart.getDate() + index);
+  return {
+    label,
+    day: date.toLocaleDateString("de-DE", { day: "2-digit" }),
+    today: date.toDateString() === new Date().toDateString(),
+  };
+});
+const weekTitle = `${weekStart.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} – ${new Date(weekStart.getTime() + 6 * 86400000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })}`;
+const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padStart(2, "0")}:00`);
+const sampleDocuments = [
+  { title: "Team-Regeln", category: "Regeln & Rechte", icon: "⚖" },
+  { title: "Abwesenheitsrichtlinie", category: "Teamabläufe", icon: "◷" },
+  { title: "Moderationsabläufe", category: "Moderation", icon: "⌁" },
+];
+---
+
+<main
+  class="preview-page"
+  data-team-preview
+  data-section={section}
+  data-api={`/api/dashboard/${guild.id}/team`}
+  data-can-lead={String(canLead)}
+  data-can-review-applications={String(canReviewApplications)}
+  data-is-admin={String(isAdmin)}
+  data-feature-enabled={String(featureEnabled)}
+>
+  {section === "meins" ? (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">{guild.name} · PERSÖNLICHER BEREICH</p><h1>Meins</h1><p>Deine Team-Informationen und persönlichen Anliegen.</p></div>
+        <span class="preview-badge">Teilweise aktiv</span>
+      </header>
+      <div class="mine-layout">
+        <div class="mine-column">
+          <section class="preview-card profile-card">
+            <div class="profile-heading"><img src={userAvatar} alt="" /><div><h2>{user.username}</h2><p>@{user.username}</p></div><span class="role-badge">Teammitglied</span></div>
+            <div class="profile-facts">
+              <div><span>Geburtstag</span><strong>Nicht hinterlegt</strong><small>Dein Geburtstag ist für dieses Team nicht angegeben.</small></div>
+              <div><span>Team-Beitritt</span><strong>Eintrittsdatum nicht verfügbar</strong><small>Deine Teamzugehörigkeit wird hier angezeigt.</small></div>
+            </div>
+          </section>
+          <section class="preview-card">
+            <header class="preview-card-heading"><div><h2>Abwesenheit melden</h2><p>Teile dem Team mit, wann du nicht verfügbar bist.</p></div><span class="preview-icon">◷</span></header>
+            <form class="form-preview" data-absence-form>
+              <label>Zeitraum</label>
+              <div class="quick-dates">
+                <button type="button" data-absence-range="today">Heute</button>
+                <button type="button" data-absence-range="tomorrow">Morgen</button>
+                <button type="button" data-absence-range="week">Rest der Woche</button>
+                <button type="button" data-absence-range="next-week">Nächste Woche</button>
+              </div>
+              <label for="absence-preview-start">Von</label><input id="absence-preview-start" name="startDate" type="date" required data-absence-start />
+              <label for="absence-preview-end">Bis</label><input id="absence-preview-end" name="endDate" type="date" required data-absence-end />
+              <label for="absence-preview-reason">Grund</label><textarea id="absence-preview-reason" name="reason" minlength="3" maxlength="255" placeholder="Schreibe eine kurze Notiz …" required></textarea>
+              <button type="submit" class="preview-primary">Abwesenheit einreichen</button>
+              <p class="form-status" data-absence-status role="status" aria-live="polite"></p>
+            </form>
+            <div class="absence-requests" data-absence-requests aria-live="polite"><p class="table-empty">Anträge werden geladen …</p></div>
+          </section>
+        </div>
+        <section class="preview-card complaint-card">
+          <header class="preview-card-heading"><div><h2>Kummerkasten</h2><p>Teile ein Anliegen vertraulich mit der Teamleitung.</p></div><span class="preview-icon">▣</span></header>
+          <div class="choice-list">
+            <div class="choice-card selected"><strong>♙ Anonym</strong><small>Dein Name wird in der Vorschau nicht angezeigt.</small></div>
+            <div class="choice-card"><strong>♧ Mit meinem Namen</strong><small>Die Teamleitung kann dir direkt antworten.</small></div>
+          </div>
+          <div class="form-preview">
+            <label for="complaint-preview">Anliegen</label><textarea id="complaint-preview" placeholder="Beschreibe dein Anliegen so genau wie nötig …" disabled></textarea>
+            <label>Bilder</label><button type="button" class="preview-secondary" disabled>＋ Bilder auswählen</button><small class="field-help">PNG, JPEG oder WebP · höchstens 5 Bilder</small>
+            <label for="complaint-preview-team">Team auswählen</label><select id="complaint-preview-team" disabled><option>Dieses Team</option></select>
+            <button type="button" class="preview-primary" disabled>Anliegen absenden</button>
+          </div>
+          <p class="privacy-note">Anonyme Anliegen zeigen der Teamleitung nicht deinen Namen. Der Serverbesitzer kann alle Anliegen einsehen.</p>
+        </section>
+        <aside class="mine-aside">
+          <section class="preview-card">
+            <header class="preview-card-heading"><div><h2>Einordnung</h2><p>Deine Übersicht im Team</p></div><span class="preview-icon">◉</span></header>
+            <div class="overview-empty">Für diesen Zeitraum liegen noch keine Fälle vor.</div>
+          </section>
+          <section class="preview-card">
+            <header class="preview-card-heading"><div><h2>Beiträge zu Fällen</h2><p>Aktivität in Support und Moderation</p></div><strong class="small-count">0 Fälle</strong></header>
+            <div class="mini-stats"><div><span>Tickets</span><strong>0 / 0</strong><small>geschlossen / angenommen</small></div><div><span>Voice-Support</span><strong>0</strong><small>angenommen</small></div><div><span>Moderation</span><strong>0</strong><small>Fälle</small></div></div>
+            <div class="mini-footer">Abwesenheitstage: 0 <span>Verwarnungen: 0</span></div>
+          </section>
+          <section class="preview-card"><header class="preview-card-heading"><div><h2>Anwesenheit</h2><p>Deine nächsten Termine</p></div><span class="preview-icon">♙</span></header><div class="overview-empty">Keine Termine im gewählten Zeitraum.</div></section>
+        </aside>
+      </div>
+    </>
+  ) : section === "posteingang" ? (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">{guild.name} · TEAMARBEIT</p><h1>Posteingang</h1><p>Hier landen Anfragen, die auf eine Entscheidung des Teams warten.</p></div>
+        <span class="preview-badge">Teilweise aktiv</span>
+      </header>
+      <div class="inbox-notice"><span>ⓘ</span> Was du siehst, hängt von deinen Discord-Rollen und den aktiven Modulen ab.</div>
+      <div class="inbox-stats">
+        <article class="inbox-stat active"><span>▣ Alle</span><strong data-inbox-total>0</strong></article>
+        <article class="inbox-stat"><span>◷ Offen</span><strong data-inbox-pending>0</strong></article>
+        <article class="inbox-stat done"><span>✓ Erledigt</span><strong data-inbox-done>0</strong></article>
+      </div>
+      <section class="preview-card inbox-list" data-inbox-list><div class="table-empty">Posteingang wird geladen …</div></section>
+    </>
+  ) : section === "ausschreibungen" ? (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">{guild.name} · BEWERBUNGSPORTAL</p><h1>Ausschreibungen</h1><p>Sieh offene und geschlossene Teamstellen; Server-Admins können sie verwalten.</p></div>
+        <div class="heading-actions">
+          {isAdmin && featureEnabled ? <button type="button" class="portal-create" data-open-position>＋ Ausschreibung erstellen</button> : null}
+        </div>
+      </header>
+      {!featureEnabled ? (
+        <section class="preview-card generic-empty"><span class="large-empty-icon">!</span><h2>Bewerbungs-System deaktiviert</h2><p>Ein Server-Admin kann das Modul in der Teamverwaltung wieder aktivieren.</p></section>
+      ) : (
+        <>
+          <div class="portal-banner">
+            <a href={`/bewerbung/${guild.id}`} target="_blank" rel="noreferrer" aria-label="Öffentliches Bewerbungsportal öffnen">↗</a>
+            <button type="button" data-copy-portal aria-label="Link zum Bewerbungsportal kopieren">⌁</button>
+            <strong>BEWERBUNGSPORTAL</strong>
+            <small data-portal-status role="status" aria-live="polite"></small>
+          </div>
+          <section class="preview-card position-table-card">
+            <table class="position-table">
+              <thead><tr><th>Name</th><th>Aktiv?</th><th>Geschlossen?</th><th>Intern?</th>{isAdmin ? <th>Aktionen</th> : null}</tr></thead>
+              <tbody data-position-list><tr><td colspan={isAdmin ? 5 : 4} class="table-empty">Ausschreibungen werden geladen …</td></tr></tbody>
+            </table>
+          </section>
+          {isAdmin ? (
+            <dialog class="position-dialog" data-position-dialog aria-labelledby="position-dialog-title">
+              <form class="position-form" data-position-form>
+                <header><div><p class="preview-eyebrow">BEWERBUNGSPORTAL</p><h2 id="position-dialog-title">Ausschreibung erstellen</h2></div><button type="button" class="dialog-close" data-close-position aria-label="Dialog schließen">×</button></header>
+                <label for="position-title">Name der Ausschreibung</label>
+                <input id="position-title" name="title" maxlength="100" required />
+                <label for="position-description">Beschreibung</label>
+                <textarea id="position-description" name="description" maxlength="2000"></textarea>
+                <label for="position-rank">Zielrang (optional)</label>
+                <select id="position-rank" name="rankRoleId"><option value="">Kein Rang festgelegt</option>{roles.map((role) => <option value={role.id}>{role.name}</option>)}</select>
+                <label class="internal-option"><input type="checkbox" name="isInternal" /> Nur intern im Team anzeigen</label>
+                <p class="form-status" data-position-status role="status" aria-live="polite"></p>
+                <footer><button type="button" class="preview-secondary" data-close-position>Abbrechen</button><button type="submit" class="preview-primary">Ausschreibung erstellen</button></footer>
+              </form>
+            </dialog>
+          ) : null}
+        </>
+      )}
+    </>
+  ) : section === "eingang" ? (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">{guild.name} · TEAMARBEIT</p><h1>Eingang</h1><p>Sichte eingegangene Bewerbungen und halte die Entscheidungen des Teams fest.</p></div>
+        <span class:list={["preview-badge", { "badge-disabled": !featureEnabled }]}>{featureEnabled ? "Aktiv" : "Deaktiviert"}</span>
+      </header>
+      {!featureEnabled ? (
+        <section class="preview-card generic-empty"><span class="large-empty-icon">!</span><h2>Bewerbungs-System deaktiviert</h2><p>Ein Server-Admin kann das Modul in der Teamverwaltung wieder aktivieren.</p></section>
+      ) : !canReviewApplications ? (
+        <section class="preview-card generic-empty"><span class="large-empty-icon">♙</span><h2>Keine zugewiesenen Ausschreibungen</h2><p>Dieser Eingang ist für Teamleitungen und die bei einer Ausschreibung zugewiesenen Verantwortlichen vorgesehen.</p></section>
+      ) : (
+        <>
+          <div class="list-stats application-stats">
+            <article><span>Offene Stellen</span><strong data-app-open-positions>0</strong></article>
+            <article><span>Entscheidung offen</span><strong data-app-pending>0</strong></article>
+            <article><span>Bearbeitet</span><strong data-app-reviewed>0</strong></article>
+          </div>
+          <div class="list-toolbar application-toolbar">
+            <label class="search-preview"><span>⌕</span><input type="search" placeholder="Bewerbungen durchsuchen …" data-application-search /></label>
+            <select aria-label="Bewerbungen filtern" data-application-filter>
+              <option value="all">Alle Bewerbungen</option>
+              <option value="pending">Entscheidung offen</option>
+              <option value="processing">Wird bearbeitet</option>
+              <option value="accepted">Angenommen</option>
+              <option value="rejected">Abgelehnt</option>
+            </select>
+          </div>
+          <section class="preview-card applications-list" data-application-list><p class="table-empty">Bewerbungen werden geladen …</p></section>
+        </>
+      )}
+    </>
+  ) : section === "kalender" ? (
+    <>
+      <header class="calendar-heading">
+        <div><p class="preview-eyebrow">{guild.name} · TEAMPLANUNG</p><h1>{weekTitle}</h1></div>
+        <div class="calendar-actions"><button type="button" class="preview-secondary" disabled>＋ Neu</button><button type="button" class="preview-secondary" disabled aria-label="Kalendereinstellungen">⚙</button><span class="preview-badge">UI-Vorschau</span></div>
+      </header>
+      <div class="calendar-toolbar"><div><button type="button" disabled>Heute</button><button type="button" disabled>‹</button><button type="button" disabled>›</button></div><div><input type="search" placeholder="Termine durchsuchen" disabled /><select disabled><option>Alle Arten</option></select><select disabled><option>Woche</option></select></div></div>
+      <section class="calendar-board" aria-label="Wochenkalender">
+        <div class="calendar-day-head time-head">KW</div>
+        {weekDays.map((day) => <div class:list={["calendar-day-head", { today: day.today }]}><strong>{day.day}.</strong><span>{day.label}</span></div>)}
+        {hours.map((hour) => (
+          <>
+            <div class="calendar-hour">{hour}</div>
+            {weekDays.map(() => <div class="calendar-slot"></div>)}
+          </>
+        ))}
+      </section>
+    </>
+  ) : section === "dokumente" ? (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">{guild.name} · WISSEN</p><h1>Dokumente</h1><p>Teamregeln, Leitfäden und wichtige Informationen an einem Ort.</p></div>
+        <div class="heading-actions"><span class="preview-badge">UI-Vorschau</span><button type="button" class="preview-primary" disabled>＋ Neues Dokument</button></div>
+      </header>
+      <div class="documents-layout">
+        <aside class="preview-card documents-sidebar">
+          <label class="search-preview"><span>⌕</span><input type="search" placeholder="Titel oder Tag suchen …" disabled /></label>
+          <button type="button" class="preview-primary" disabled>＋ Neues Dokument</button>
+          <strong class="side-label">Favoriten</strong>
+          {sampleDocuments.map((document) => <div class="document-nav-item"><span>{document.icon}</span>{document.title}<b>★</b></div>)}
+          <strong class="side-label">Ordner</strong><div class="folder-item">▸ Regeln & Rechte</div><div class="folder-item">▸ Teamabläufe</div>
+        </aside>
+        <div class="documents-content">
+          <section class="preview-card document-list">
+            <header class="preview-card-heading"><div><h2>Favoriten</h2><p>Häufig benötigte Teamdokumente</p></div><span class="small-count">3</span></header>
+            {sampleDocuments.map((document) => <article class="document-row"><span class="document-symbol">{document.icon}</span><div><strong>{document.title}</strong><small>Ordner · {document.category}</small></div><span class="document-meta">Vorschau</span><span class="favorite-star">★</span></article>)}
+          </section>
+          <section class="preview-card document-list">
+            <header class="preview-card-heading"><div><h2>Alle Dokumente</h2><p>Beispielinhalte – werden später mit dem Team verbunden.</p></div><span class="small-count">3</span></header>
+            {sampleDocuments.map((document) => <article class="document-row"><span class="document-symbol">{document.icon}</span><div><strong>{document.title}</strong><small>Ordner · {document.category}</small></div><span class="document-meta">Vorschau</span><span class="favorite-star">☆</span></article>)}
+          </section>
+        </div>
+      </div>
+    </>
+  ) : section === "nutzerliste" ? (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">{guild.name} · NUTZERVERWALTUNG</p><h1>Nutzerliste</h1><p>Mitglieder, Rollen und Teamzugehörigkeit übersichtlich verwalten.</p></div>
+        <span class="preview-badge">UI-Vorschau</span>
+      </header>
+      <div class="list-stats"><article><span>♙ Alle Nutzer</span><strong>0</strong></article><article><span>● Neu (7 Tage)</span><strong>0</strong></article><article><span>♧ Im Team</span><strong>0</strong></article></div>
+      <div class="list-toolbar"><label class="search-preview"><span>⌕</span><input type="search" placeholder="Name, ID oder Ingame-Name" disabled /></label><select disabled><option>Alle Rollen</option></select></div>
+      <section class="preview-card table-card"><div class="table-head"><span>NUTZER ↕</span><span>BEIGETRETEN AM ↕</span><span>ROLLE ↕</span><span></span></div><div class="table-empty">Mitglieder werden hier angezeigt, sobald die Nutzerliste verbunden ist.</div></section>
+    </>
+  ) : section === "faelle" ? (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">NUTZER / FÄLLE</p><h1>Fälle</h1><p>Support- und Moderationsfälle im Überblick.</p></div>
+        <span class="preview-badge">UI-Vorschau</span>
+      </header>
+      <div class="list-stats case-stats"><article><span>▣ Alle Fälle</span><strong>0</strong></article><article><span>♧ Support-Fälle</span><strong>0</strong></article><article><span>▤ Ticket-Fälle</span><strong>0</strong></article><article><span>⚑ Mod-Fälle</span><strong>0</strong></article></div>
+      <div class="list-toolbar"><label class="search-preview"><span>⌕</span><input type="search" placeholder="Case-ID suchen" disabled /></label><select disabled><option>Gesamter Zeitraum</option></select></div>
+      <section class="preview-card table-card"><div class="table-head cases-table-head"><span>ART ↕</span><span>CASE ↕</span><span>NUTZER</span><span>BEARBEITER</span><span>ERSTELLT ↕</span></div><div class="table-empty">Noch keine Fälle vorhanden.</div></section>
+    </>
+  ) : (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">{guild.name} · TEAM</p><h1>{title}</h1><p>Dieser Bereich ist vorbereitet und wird schrittweise mit den Teamfunktionen verbunden.</p></div>
+        <span class="preview-badge">UI-Vorschau</span>
+      </header>
+      <section class="preview-card generic-empty"><span class="large-empty-icon">✦</span><h2>{title} im Überblick</h2><p>Hier erscheinen die passenden Einträge, sobald dieses Modul angebunden wird.</p></section>
+    </>
+  )}
+</main>
+
+<script>
+  const page = document.querySelector("[data-team-preview]");
+  const api = page?.getAttribute("data-api");
+  const section = page?.getAttribute("data-section");
+
+  const canLead = page?.dataset.canLead === "true";
+  const canReviewApplications = page?.dataset.canReviewApplications === "true";
+  const isAdmin = page?.dataset.isAdmin === "true";
+  const featureEnabled = page?.dataset.featureEnabled === "true";
+
+  if (page && api && (section === "meins" || section === "posteingang" ||
+    (section === "ausschreibungen" && featureEnabled) ||
+    (section === "eingang" && canReviewApplications && featureEnabled))) {
+    const request = async (action, payload) => {
+      const response = await fetch(api, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...payload }),
+      });
+      if (!response.ok) {
+        throw new Error(await response.text() || "Die Anfrage ist fehlgeschlagen.");
+      }
+      return response.json();
+    };
+
+    const load = async () => {
+      const response = await fetch(api, { cache: "no-store" });
+      if (!response.ok) {
+        throw new Error(await response.text() || "Die Teamdaten konnten nicht geladen werden.");
+      }
+      return response.json();
+    };
+
+    const createText = (tag, className, text) => {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      element.textContent = text;
+      return element;
+    };
+
+    const formatDate = (value) => {
+      const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+      return new Date(year, month - 1, day).toLocaleDateString("de-DE");
+    };
+
+    const localDate = (date) => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, "0");
+      const day = String(date.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    };
+
+    const loadAndRender = async () => {
+      const data = await load();
+      const requests = data.absenceRequests || [];
+      if (section === "meins") {
+        const form = page.querySelector("[data-absence-form]");
+        const status = page.querySelector("[data-absence-status]");
+        const list = page.querySelector("[data-absence-requests]");
+        if (!data.features?.absences) {
+          form.querySelectorAll("input, textarea, button").forEach((control) => {
+            control.disabled = true;
+          });
+          status.textContent = "Das Abwesenheitsmodul ist für diesen Server deaktiviert.";
+        }
+        list.replaceChildren();
+        if (!requests.length) {
+          list.append(createText("p", "table-empty", "Du hast noch keine Abwesenheitsanträge."));
+        }
+        for (const absence of requests) {
+          const item = createText("article", "absence-request");
+          const details = createText("div", "absence-request-details");
+          details.append(
+            createText("strong", "", `${formatDate(absence.start_date)} – ${formatDate(absence.end_date)}`),
+            createText("p", "", absence.reason),
+          );
+          const statusLabels = { pending: "Offen", approved: "Genehmigt", rejected: "Abgelehnt" };
+          item.append(details, createText(
+            "span",
+            `request-status status-${absence.status}`,
+            statusLabels[absence.status] || absence.status,
+          ));
+          if (absence.review_note) item.append(createText("small", "review-note", `Rückmeldung: ${absence.review_note}`));
+          list.append(item);
+        }
+      } else if (section === "posteingang") {
+        const list = page.querySelector("[data-inbox-list]");
+        const visibleRequests = data.isAdmin || data.isLead ? requests : [];
+        const pending = visibleRequests.filter((absence) => absence.status === "pending");
+        const completed = visibleRequests.filter((absence) => absence.status !== "pending");
+        page.querySelector("[data-inbox-total]").textContent = String(visibleRequests.length);
+        page.querySelector("[data-inbox-pending]").textContent = String(pending.length);
+        page.querySelector("[data-inbox-done]").textContent = String(completed.length);
+        list.replaceChildren();
+        if (!data.features?.absences) {
+          list.append(createText("p", "table-empty", "Das Abwesenheitsmodul ist für diesen Server deaktiviert."));
+        } else if (!pending.length) {
+          list.append(createText("p", "table-empty", "Gerade warten keine Abwesenheitsanträge auf eine Entscheidung."));
+        } else {
+          for (const absence of pending) {
+            const item = createText("article", "inbox-request");
+            const details = createText("div", "inbox-request-details");
+            details.append(
+              createText("strong", "", absence.username),
+              createText("span", "", `${formatDate(absence.start_date)} – ${formatDate(absence.end_date)}`),
+              createText("p", "", absence.reason),
+            );
+            item.append(details);
+            if (data.isAdmin || data.isLead) {
+              const actions = createText("div", "inbox-request-actions");
+              for (const [label, status] of [["Genehmigen", "approved"], ["Ablehnen", "rejected"]]) {
+                const button = createText("button", status === "approved" ? "preview-primary" : "preview-secondary", label);
+                button.type = "button";
+                button.addEventListener("click", async () => {
+                  button.disabled = true;
+                  try {
+                    await request("absence_review", { requestId: absence.request_id, status, note: "" });
+                    await loadAndRender();
+                  } catch (error) {
+                    window.alert(error.message);
+                    button.disabled = false;
+                  }
+                });
+                actions.append(button);
+              }
+              item.append(actions);
+            }
+            list.append(item);
+          }
+        }
+      } else if (section === "ausschreibungen") {
+        const list = page.querySelector("[data-position-list]");
+        const positions = data.positions || [];
+        list.replaceChildren();
+        if (!positions.length) {
+          const row = document.createElement("tr");
+          const cell = createText("td", "table-empty", "Es gibt noch keine Ausschreibungen.");
+          cell.colSpan = isAdmin ? 5 : 4;
+          row.append(cell);
+          list.append(row);
+          return data;
+        }
+
+        for (const position of positions) {
+          const row = document.createElement("tr");
+          const title = document.createElement("td");
+          title.className = "position-name";
+          const titleContent = document.createElement(isAdmin ? "a" : "div");
+          titleContent.className = "position-name-link";
+          if (isAdmin) titleContent.href = `${location.pathname}/${encodeURIComponent(position.position_id)}`;
+          titleContent.append(
+            createText("strong", "", position.title),
+            createText("small", "", position.description || "Keine Beschreibung hinterlegt."),
+          );
+          title.append(titleContent);
+          const isActive = position.is_active === true || position.is_active === 1;
+          const isOpen = position.is_open === true || position.is_open === 1;
+          const isInternal = position.is_internal === true || position.is_internal === 1;
+          const activeCell = createText("td", `position-flag ${isActive ? "flag-yes" : "flag-no"}`, isActive ? "✓" : "×");
+          activeCell.setAttribute("aria-label", isActive ? "Aktiv" : "Nicht aktiv");
+          const closedCell = createText("td", `position-flag ${isOpen ? "flag-no" : "flag-yes"}`, isOpen ? "×" : "✓");
+          closedCell.setAttribute("aria-label", isOpen ? "Nicht geschlossen" : "Geschlossen");
+          const internalCell = createText("td", `position-flag ${isInternal ? "flag-yes" : "flag-no"}`, isInternal ? "✓" : "×");
+          internalCell.setAttribute("aria-label", isInternal ? "Intern" : "Öffentlich");
+          row.append(title, activeCell, closedCell, internalCell);
+
+          if (isAdmin) {
+            const actions = createText("td", "position-actions");
+            for (const [label, nextActive, nextOpen, nextInternal] of [
+              [isActive ? "Deaktivieren" : "Aktivieren", !isActive, isOpen, isInternal],
+              [isOpen ? "Schließen" : "Öffnen", isActive, !isOpen, isInternal],
+              [isInternal ? "Öffentlich machen" : "Intern stellen", isActive, isOpen, !isInternal],
+            ]) {
+              const button = createText("button", "preview-secondary", label);
+              button.type = "button";
+              button.addEventListener("click", async () => {
+                button.disabled = true;
+                try {
+                  await request("position_update", {
+                    positionId: position.position_id,
+                    isActive: nextActive,
+                    isOpen: nextOpen,
+                    isInternal: nextInternal,
+                  });
+                  await loadAndRender();
+                } catch (error) {
+                  window.alert(error instanceof Error ? error.message : "Ausschreibung konnte nicht aktualisiert werden.");
+                  button.disabled = false;
+                }
+              });
+              actions.append(button);
+            }
+            row.append(actions);
+          }
+          list.append(row);
+        }
+      } else {
+        const list = page.querySelector("[data-application-list]");
+        if (!list) return data;
+        const positions = data.positions || [];
+        const applications = data.applications || [];
+        const search = page.querySelector("[data-application-search]");
+        const filter = page.querySelector("[data-application-filter]");
+        const renderApplications = () => {
+          const query = search.value.trim().toLocaleLowerCase("de");
+          const filtered = applications.filter((application) => {
+            const position = positions.find((entry) => entry.position_id === application.position_id);
+            const applicant = (data.availableMembers || []).find((entry) => entry.userId === application.user_id);
+            const text = `${position?.title || ""} ${applicant?.username || application.user_id} ${application.message}`.toLocaleLowerCase("de");
+            return (filter.value === "all" || application.status === filter.value) && text.includes(query);
+          });
+          list.replaceChildren();
+          if (!filtered.length) {
+            list.append(createText(
+              "p",
+              "table-empty",
+              applications.length ? "Keine Bewerbungen entsprechen diesem Filter." : "Es sind noch keine Bewerbungen eingegangen.",
+            ));
+            return;
+          }
+
+          const statusLabels = {
+            pending: "Offen",
+            processing: "Wird bearbeitet",
+            accepted: "Angenommen",
+            rejected: "Abgelehnt",
+          };
+          for (const application of filtered) {
+            const position = positions.find((entry) => entry.position_id === application.position_id);
+            const applicant = (data.availableMembers || []).find((entry) => entry.userId === application.user_id);
+            const item = createText("article", "application-entry");
+            const heading = createText("header", "application-entry-heading");
+            const identity = createText("div", "application-identity");
+            identity.append(
+              createText("strong", "", applicant?.username || application.user_id),
+              createText("span", "", position?.title || "Stelle nicht mehr vorhanden"),
+            );
+            const statusClass = application.status === "pending"
+              ? "status-pending"
+              : application.status === "processing"
+                ? "status-processing"
+                : application.status === "accepted" ? "status-approved" : "status-rejected";
+            heading.append(identity, createText(
+              "span",
+              `request-status ${statusClass}`,
+              statusLabels[application.status] || application.status,
+            ));
+            item.append(heading);
+            let structuredAnswers = null;
+            try {
+              const parsedMessage = JSON.parse(application.message);
+              if (parsedMessage?.version === 1 && Array.isArray(parsedMessage.answers)) {
+                structuredAnswers = parsedMessage.answers;
+              }
+            } catch {
+              structuredAnswers = null;
+            }
+            if (structuredAnswers) {
+              const answerList = createText("dl", "application-answers");
+              for (const answer of structuredAnswers) {
+                const answerRow = createText("div", "");
+                answerRow.append(
+                  createText("dt", "", answer.question || "Frage"),
+                  createText("dd", "", answer.value || "Keine Antwort"),
+                );
+                answerList.append(answerRow);
+              }
+              item.append(answerList);
+            } else {
+              item.append(createText("p", "application-message", application.message));
+            }
+            const date = application.created_at ? formatDate(application.created_at) : "";
+            if (date) item.append(createText("small", "application-date", `Eingereicht am ${date}`));
+            if (application.review_note) {
+              item.append(createText("p", "application-review-note", `Entscheidungsnotiz: ${application.review_note}`));
+            }
+
+            if (application.status === "pending") {
+              const controls = createText("div", "application-review-controls");
+              const positionEditor = JSON.parse(position?.editor_json || "{}");
+              const positionSettings = positionEditor.settings || {};
+              const roleNames = new Map((data.roles || []).map((role) => [role.id, role.name]));
+              const acceptanceOptions = createText("div", "application-acceptance-options");
+              const assignableRankRoleIds = positionSettings.assignableRankRoleIds || [];
+              if (assignableRankRoleIds.length) {
+                const rankLabel = createText("label", "application-option-label", "Laufbahn bei Annahme");
+                const rankSelect = document.createElement("select");
+                rankSelect.dataset.rankRole = "";
+                rankSelect.append(new Option("Keine Laufbahn vergeben", ""));
+                for (const roleId of assignableRankRoleIds) {
+                  rankSelect.append(new Option(roleNames.get(roleId) || `Rolle ${roleId}`, roleId));
+                }
+                rankLabel.append(rankSelect);
+                acceptanceOptions.append(rankLabel);
+              }
+
+              const assignableRoleIds = positionSettings.assignableRoleIds || [];
+              if (assignableRoleIds.length) {
+                const roleGroup = createText("fieldset", "application-role-options");
+                roleGroup.append(createText("legend", "", "Zusätzliche Discord-Rollen"));
+                for (const roleId of assignableRoleIds) {
+                  const roleLabel = createText(
+                    "label",
+                    "application-role-option",
+                    roleNames.get(roleId) || `Rolle ${roleId}`,
+                  );
+                  const roleCheckbox = document.createElement("input");
+                  roleCheckbox.type = "checkbox";
+                  roleCheckbox.dataset.discordRole = roleId;
+                  roleLabel.prepend(roleCheckbox);
+                  roleGroup.append(roleLabel);
+                }
+                acceptanceOptions.append(roleGroup);
+              }
+
+              const defaultProbationDays = positionSettings.defaultProbationDays;
+              if (data.features?.probation && Number.isInteger(defaultProbationDays) &&
+                defaultProbationDays > 0 && defaultProbationDays <= 365) {
+                const probationOption = createText("div", "application-probation-option");
+                const probationLabel = createText("label", "", "Probezeit starten");
+                const probationCheckbox = document.createElement("input");
+                probationCheckbox.type = "checkbox";
+                probationCheckbox.checked = true;
+                probationCheckbox.dataset.startProbation = "";
+                probationLabel.prepend(probationCheckbox);
+                const probationDays = document.createElement("input");
+                probationDays.type = "number";
+                probationDays.min = "1";
+                probationDays.max = "365";
+                probationDays.value = String(defaultProbationDays);
+                probationDays.dataset.probationDays = "";
+                probationDays.setAttribute("aria-label", "Probezeit in Tagen");
+                probationCheckbox.addEventListener("change", () => {
+                  probationDays.disabled = !probationCheckbox.checked;
+                });
+                probationOption.append(probationLabel, probationDays);
+                acceptanceOptions.append(probationOption);
+              }
+
+              if (acceptanceOptions.childElementCount) {
+                controls.append(acceptanceOptions);
+              }
+              const note = document.createElement("textarea");
+              note.maxLength = 1000;
+              note.setAttribute("aria-label", `Entscheidungsnotiz für ${applicant?.username || application.user_id}`);
+              note.placeholder = "Entscheidungsnotiz (optional)";
+              const actions = createText("div", "application-review-actions");
+              const result = createText("p", "application-action-status");
+              result.setAttribute("role", "status");
+              result.setAttribute("aria-live", "polite");
+              for (const [label, status] of [["Annehmen", "accepted"], ["Ablehnen", "rejected"]]) {
+                const button = createText("button", status === "accepted" ? "preview-primary" : "preview-secondary", label);
+                button.type = "button";
+                button.addEventListener("click", async () => {
+                  controls.querySelectorAll("button, input, select, textarea").forEach((control) => {
+                    control.disabled = true;
+                  });
+                  result.textContent = "";
+                  try {
+                    await request("application_review", {
+                      applicationId: application.application_id,
+                      status,
+                      note: note.value,
+                      rankRoleId: status === "accepted"
+                        ? acceptanceOptions.querySelector("[data-rank-role]")?.value || ""
+                        : "",
+                      discordRoleIds: status === "accepted"
+                        ? [...acceptanceOptions.querySelectorAll("[data-discord-role]:checked")]
+                          .map((role) => role.dataset.discordRole)
+                        : [],
+                      startProbation: status === "accepted" &&
+                        Boolean(acceptanceOptions.querySelector("[data-start-probation]")?.checked),
+                      probationDays: status === "accepted"
+                        ? Number(acceptanceOptions.querySelector("[data-probation-days]")?.value)
+                        : null,
+                    });
+                    await loadAndRender();
+                  } catch (error) {
+                    result.textContent = error instanceof Error ? error.message : "Die Entscheidung konnte nicht gespeichert werden.";
+                    controls.querySelectorAll("button, input, select, textarea").forEach((control) => {
+                      control.disabled = false;
+                    });
+                  }
+                });
+                actions.append(button);
+              }
+              controls.append(note, actions, result);
+              item.append(controls);
+            }
+            list.append(item);
+          }
+        };
+        page.querySelector("[data-app-open-positions]").textContent = String(positions.filter((position) => position.is_open).length);
+        page.querySelector("[data-app-pending]").textContent = String(applications.filter((application) => application.status === "pending").length);
+        page.querySelector("[data-app-reviewed]").textContent = String(applications.filter((application) => application.status !== "pending").length);
+        search.oninput = renderApplications;
+        filter.onchange = renderApplications;
+        renderApplications();
+      }
+      return data;
+    };
+
+    if (section === "ausschreibungen" && isAdmin) {
+      const dialog = page.querySelector("[data-position-dialog]");
+      const form = page.querySelector("[data-position-form]");
+      const status = page.querySelector("[data-position-status]");
+      page.querySelector("[data-open-position]")?.addEventListener("click", () => dialog.showModal());
+      page.querySelectorAll("[data-close-position]").forEach((button) => {
+        button.addEventListener("click", () => dialog.close());
+      });
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const submit = form.querySelector('button[type="submit"]');
+        const values = new FormData(form);
+        status.textContent = "";
+        submit.disabled = true;
+        try {
+          const created = await request("position_create", {
+            title: values.get("title"),
+            description: values.get("description"),
+            rankRoleId: values.get("rankRoleId"),
+            isInternal: values.has("isInternal"),
+          });
+          form.reset();
+          window.location.href = `${location.pathname}/${encodeURIComponent(created.positionId)}`;
+        } catch (error) {
+          status.textContent = error instanceof Error ? error.message : "Ausschreibung konnte nicht erstellt werden.";
+        } finally {
+          submit.disabled = false;
+        }
+      });
+    }
+    if (section === "ausschreibungen") {
+      const portalLink = page.querySelector(".portal-banner > a");
+      const copyButton = page.querySelector("[data-copy-portal]");
+      const portalStatus = page.querySelector("[data-portal-status]");
+      copyButton?.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(portalLink.href);
+          portalStatus.textContent = "Link kopiert";
+        } catch {
+          portalStatus.textContent = "Link konnte nicht kopiert werden.";
+        }
+      });
+    }
+
+    if (section === "meins") {
+      const form = page.querySelector("[data-absence-form]");
+      const startInput = form.querySelector("[data-absence-start]");
+      const endInput = form.querySelector("[data-absence-end]");
+      const status = page.querySelector("[data-absence-status]");
+      form.querySelectorAll("[data-absence-range]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+          let start = new Date(today);
+          let end = new Date(today);
+          const range = button.getAttribute("data-absence-range");
+          if (range === "tomorrow") {
+            start.setDate(start.getDate() + 1);
+            end = new Date(start);
+          } else if (range === "week" || range === "next-week") {
+            const mondayOffset = (today.getDay() + 6) % 7;
+            start.setDate(today.getDate() - mondayOffset + (range === "next-week" ? 7 : 0));
+            end = new Date(start);
+            end.setDate(start.getDate() + 6);
+            if (range === "week" && start < today) start = new Date(today);
+          }
+          startInput.value = localDate(start);
+          endInput.value = localDate(end);
+        });
+      });
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        status.textContent = "";
+        const formData = new FormData(form);
+        try {
+          await request("absence_request", {
+            startDate: formData.get("startDate"),
+            endDate: formData.get("endDate"),
+            reason: formData.get("reason"),
+          });
+          form.reset();
+          status.textContent = "Dein Abwesenheitsantrag wurde an die Teamleitung gesendet.";
+          await loadAndRender();
+        } catch (error) {
+          status.textContent = error.message;
+        }
+      });
+    }
+
+    loadAndRender().catch((error) => {
+      const targetSelector = section === "meins"
+        ? "[data-absence-status]"
+        : section === "posteingang"
+          ? "[data-inbox-list]"
+          : section === "ausschreibungen" ? "[data-position-list]" : "[data-application-list]";
+      const target = page.querySelector(targetSelector);
+      if (!target) return;
+      const message = error instanceof Error ? error.message : "Die Daten konnten nicht geladen werden.";
+      if (section === "meins") target.textContent = message;
+      else if (section === "ausschreibungen") {
+        target.replaceChildren();
+        const row = document.createElement("tr");
+        const cell = createText("td", "table-empty", message);
+        cell.colSpan = isAdmin ? 5 : 4;
+        row.append(cell);
+        target.append(row);
+      }
+      else target.replaceChildren(createText("p", "table-empty", message));
+    });
+  }
+</script>
+
+<style>
+  .preview-page { display: grid; gap: 18px; max-width: 1500px; margin: 0 auto; color: #e8e8ed; }
+  .preview-heading, .calendar-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
+  .preview-eyebrow { margin: 0 0 7px; color: #9c8bff; font-size: 10px; font-weight: 700; letter-spacing: .13em; }
+  .preview-heading h1, .calendar-heading h1 { margin: 0; color: #f0eff5; font-size: clamp(26px, 3vw, 34px); letter-spacing: -.04em; }
+  .preview-heading p:not(.preview-eyebrow) { margin: 7px 0 0; color: #a1a1aa; font-size: 13px; }
+  .preview-badge { display: inline-flex; align-items: center; padding: 6px 9px; border: 1px solid #6255a966; border-radius: 6px; color: #c8c0ff; background: #262238; font-size: 10px; white-space: nowrap; }
+  .preview-badge.badge-disabled { border-color: #ffffff20; color: #b6b4c0; background: #24252b; }
+  .preview-card { min-width: 0; border: 1px solid #ffffff14; border-radius: 10px; background: #13151b; box-shadow: 0 8px 24px #00000012; }
+  .preview-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid #ffffff12; }
+  .preview-card-heading h2 { margin: 0; color: #e9e9ee; font-size: 15px; }
+  .preview-card-heading p { margin: 5px 0 0; color: #9ca0ab; font-size: 11px; }
+  .preview-icon { color: #a8a2c2; font-size: 16px; }
+  .mine-layout { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(300px, 1fr) minmax(260px, .95fr); align-items: start; gap: 14px; }
+  .mine-column, .mine-aside { display: grid; gap: 14px; }
+  .profile-card { padding: 16px 18px; }
+  .profile-heading { display: flex; align-items: center; gap: 11px; padding-bottom: 15px; border-bottom: 1px solid #ffffff12; }
+  .profile-heading img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+  .profile-heading h2 { margin: 0; font-size: 14px; }
+  .profile-heading p { margin: 4px 0 0; color: #9ca0ab; font-size: 11px; }
+  .role-badge { margin-left: auto; padding: 5px 8px; border-radius: 6px; color: #c9e6ff; background: #23435b; font-size: 10px; }
+  .profile-facts { display: grid; gap: 14px; padding-top: 14px; }
+  .profile-facts > div { display: grid; gap: 4px; }
+  .profile-facts span, .profile-facts small { color: #a1a1aa; font-size: 11px; }
+  .profile-facts strong { color: #e4e4e9; font-size: 12px; }
+  .form-preview { display: grid; gap: 9px; padding: 16px 18px; }
+  .form-preview label { margin-top: 3px; color: #d3d3db; font-size: 11px; font-weight: 650; }
+  .form-preview input, .form-preview textarea, .form-preview select, .search-preview input, .list-toolbar select { width: 100%; min-width: 0; min-height: 36px; padding: 8px 10px; border: 1px solid #ffffff17; border-radius: 7px; color: #a1a1aa; background: #101217; font: inherit; font-size: 11px; }
+  .form-preview textarea { min-height: 75px; resize: vertical; }
+  .quick-dates { display: flex; flex-wrap: wrap; gap: 5px; }
+  .quick-dates button, .preview-secondary, .calendar-toolbar button { min-height: 30px; padding: 0 9px; border: 1px solid #ffffff19; border-radius: 6px; color: #c6c7d0; background: #191b23; font: inherit; font-size: 10px; }
+  .preview-primary { min-height: 34px; padding: 0 12px; border: 1px solid #7064db; border-radius: 7px; color: #fff; background: #6356d9; font: inherit; font-size: 11px; font-weight: 650; }
+  .preview-primary:disabled, .preview-secondary:disabled { opacity: .65; cursor: wait; }
+  .form-status { min-height: 14px; margin: 0; color: #bcb4ff; font-size: 11px; line-height: 1.5; }
+  .absence-requests { border-top: 1px solid #ffffff12; }
+  .absence-request, .inbox-request { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 13px 18px; border-bottom: 1px solid #ffffff10; }
+  .absence-request:last-child, .inbox-request:last-child { border-bottom: 0; }
+  .absence-request-details, .inbox-request-details { display: grid; gap: 5px; min-width: 0; }
+  .absence-request-details strong, .inbox-request-details strong { color: #e6e5ec; font-size: 11px; }
+  .absence-request-details p, .inbox-request-details p { margin: 0; color: #a1a1aa; font-size: 11px; overflow-wrap: anywhere; }
+  .request-status { flex: 0 0 auto; padding: 4px 7px; border-radius: 5px; color: #d3d0e5; background: #292832; font-size: 10px; }
+  .status-pending { color: #f0c77e; background: #3a3020; }
+  .status-approved { color: #8ed3a8; background: #1e3327; }
+  .status-rejected { color: #efa0a0; background: #392323; }
+  .review-note { color: #a1a1aa; font-size: 10px; }
+  .portal-banner { position: relative; display: flex; min-height: 80px; align-items: center; gap: 12px; padding: 14px 18px; border: 1px solid #6255a9; border-radius: 8px; background: linear-gradient(110deg, #303267, #38377a); }
+  .portal-banner > a, .portal-banner > button { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border: 0; border-radius: 6px; color: #ecebff; background: #655ded; font-size: 15px; }
+  .portal-banner > button { border: 1px solid #ffffff25; background: #323168; cursor: pointer; }
+  .portal-banner strong { overflow: hidden; margin-left: auto; color: #7169f7; font-size: clamp(18px, 3vw, 36px); font-weight: 850; letter-spacing: -.025em; text-overflow: ellipsis; white-space: nowrap; }
+  .portal-banner small { position: absolute; right: 12px; bottom: 4px; color: #e2dfff; font-size: 9px; }
+  .portal-create { min-height: 34px; padding: 0 12px; border: 1px solid #7064db; border-radius: 7px; color: #c4bfff; background: #191923; font: inherit; font-size: 11px; font-weight: 650; cursor: pointer; }
+  .portal-create:hover { background: #26243a; }
+  .position-table-card { overflow-x: auto; }
+  .position-table { width: 100%; min-width: 700px; border-collapse: collapse; text-align: left; }
+  .position-table th { padding: 11px 13px; border-bottom: 1px solid #ffffff18; color: #a1a1aa; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+  .position-table th:not(:first-child) { text-align: center; }
+  .position-table :global(tbody tr) { border-bottom: 1px solid #ffffff10; }
+  .position-table :global(tbody tr:last-child) { border-bottom: 0; }
+  .position-table :global(td) { padding: 11px 13px; color: #dedee6; font-size: 11px; }
+  .position-table :global(.position-name) { display: grid; gap: 4px; min-width: 200px; }
+  .position-table :global(.position-name-link) { display: grid; gap: 4px; color: inherit; }
+  .position-table :global(.position-name-link[href]) { cursor: pointer; }
+  .position-table :global(.position-name-link strong) { color: #dedee6; }
+  .position-table :global(.position-name-link:hover strong) { color: #9c8bff; }
+  .position-table :global(.position-name-link small) { color: #9295a1; font-size: 10px; line-height: 1.5; }
+  .position-table :global(.position-flag) { width: 90px; color: #9093a0; font-size: 14px; text-align: center; }
+  .position-table :global(.flag-yes) { color: #21d07a; }
+  .position-table :global(.flag-no) { color: #ed4254; }
+  .position-table :global(.position-actions) { display: flex; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+  .position-table :global(.position-actions button) { min-height: 28px; padding: 0 8px; font-size: 9px; }
+  .position-table :global(.table-empty) { min-height: 100px; text-align: center; }
+  .position-dialog { width: min(460px, calc(100% - 24px)); max-height: calc(100dvh - 32px); padding: 0; overflow: auto; border: 1px solid #ffffff20; border-radius: 12px; color: #e8e8ed; background: #15161d; }
+  .position-dialog::backdrop { background: #05050bcc; backdrop-filter: blur(3px); }
+  .position-form { display: grid; gap: 10px; padding: 19px; }
+  .position-form > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 5px; }
+  .position-form h2 { margin: 0; font-size: 19px; }
+  .position-form label { color: #d3d3db; font-size: 11px; font-weight: 650; }
+  .position-form input:not([type="checkbox"]), .position-form textarea, .position-form select { width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid #ffffff17; border-radius: 7px; color: #e4e3e8; background: #101217; font: inherit; font-size: 11px; }
+  .position-form textarea { min-height: 90px; resize: vertical; }
+  .position-form .internal-option { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .position-form .internal-option input { accent-color: #786af1; }
+  .position-form footer { display: flex; justify-content: flex-end; gap: 8px; }
+  .dialog-close { width: 28px; height: 28px; border: 1px solid #ffffff20; border-radius: 6px; color: #d4d3dc; background: #20212a; font-size: 18px; cursor: pointer; }
+  .inbox-list { overflow: hidden; }
+  .applications-list { overflow: hidden; }
+  .applications-list :global(.application-entry) { display: grid; gap: 10px; padding: 15px 18px; border-bottom: 1px solid #ffffff10; }
+  .applications-list :global(.application-entry:last-child) { border-bottom: 0; }
+  .applications-list :global(.application-answers) { display: grid; gap: 9px; margin: 0; }
+  .applications-list :global(.application-answers > div) { display: grid; gap: 3px; }
+  .applications-list :global(.application-answers dt) { color: #a7a4bd; font-size: 10px; font-weight: 650; }
+  .applications-list :global(.application-answers dd) { margin: 0; color: #d0cfd8; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .applications-list :global(.application-entry-heading) { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .applications-list :global(.application-identity) { display: grid; gap: 4px; min-width: 0; }
+  .applications-list :global(.status-processing) { color: #bdb5ff; background: #2c2947; }
+  .applications-list :global(.application-acceptance-options) { display: grid; gap: 10px; padding: 12px; border: 1px solid #ffffff12; border-radius: 8px; background: #101117; }
+  .applications-list :global(.application-option-label) { display: grid; gap: 6px; color: #c9c7d5; font-size: 10px; font-weight: 650; }
+  .applications-list :global(.application-option-label select), .applications-list :global(.application-probation-option > input) { min-height: 34px; padding: 7px 9px; border: 1px solid #ffffff1c; border-radius: 6px; color: #e4e3ec; background: #191a22; font: inherit; font-size: 11px; }
+  .applications-list :global(.application-role-options) { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+  .applications-list :global(.application-role-options legend) { width: 100%; margin-bottom: 2px; color: #c9c7d5; font-size: 10px; font-weight: 650; }
+  .applications-list :global(.application-role-option) { display: inline-flex; min-height: 30px; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid #ffffff16; border-radius: 6px; color: #c9cad4; background: #1a1b22; font-size: 10px; cursor: pointer; }
+  .applications-list :global(.application-role-option input), .applications-list :global(.application-probation-option input[type="checkbox"]) { accent-color: #786af1; }
+  .applications-list :global(.application-probation-option) { display: flex; align-items: center; gap: 9px; color: #dedce8; font-size: 10px; }
+  .applications-list :global(.application-probation-option label) { display: flex; align-items: center; gap: 7px; margin-right: auto; }
+  .applications-list :global(.application-probation-option > input) { width: 90px; min-height: 30px; }
+  .applications-list :global(.application-identity strong) { overflow-wrap: anywhere; color: #e6e5ec; font-size: 12px; }
+  .applications-list :global(.application-identity span), .applications-list :global(.application-date) { color: #a1a1aa; font-size: 10px; }
+  .applications-list :global(.application-message) { margin: 0; color: #d0cfd8; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .applications-list :global(.application-review-note) { margin: 0; color: #bcb4ff; font-size: 10px; overflow-wrap: anywhere; }
+  .applications-list :global(.request-status) { flex: 0 0 auto; padding: 4px 7px; border-radius: 5px; font-size: 10px; }
+  .applications-list :global(.status-pending) { color: #f0c77e; background: #3a3020; }
+  .applications-list :global(.status-approved) { color: #8ed3a8; background: #1e3327; }
+  .applications-list :global(.status-rejected) { color: #efa0a0; background: #392323; }
+  .applications-list :global(.application-review-controls) { display: grid; gap: 8px; }
+  .applications-list :global(.application-review-controls textarea) { width: 100%; min-height: 58px; padding: 8px 10px; border: 1px solid #ffffff17; border-radius: 7px; color: #e6e2ef; background: #101217; font: inherit; font-size: 11px; resize: vertical; }
+  .applications-list :global(.application-review-actions) { display: flex; gap: 7px; }
+  .applications-list :global(.application-review-actions button) { min-height: 30px; padding: 0 10px; border-radius: 6px; font: inherit; font-size: 10px; }
+  .applications-list :global(.application-review-actions .preview-primary) { border: 1px solid #7064db; color: #fff; background: #6356d9; }
+  .applications-list :global(.application-review-actions .preview-secondary) { border: 1px solid #ffffff19; color: #c6c7d0; background: #191b23; }
+  .applications-list :global(.application-review-actions button:disabled) { opacity: .6; cursor: wait; }
+  .applications-list :global(.application-action-status) { min-height: 14px; margin: 0; color: #efa0a0; font-size: 10px; overflow-wrap: anywhere; }
+  .inbox-request { align-items: center; }
+  .inbox-request-details span { color: #bcb4ff; font-size: 10px; }
+  .inbox-request-actions { display: flex; flex: 0 0 auto; gap: 7px; }
+  .inbox-request-actions button { min-height: 30px; }
+  .form-preview button:disabled { opacity: .65; cursor: not-allowed; }
+  .preview-primary:disabled, .preview-secondary:disabled, .form-preview input:disabled, .form-preview textarea:disabled, .form-preview select:disabled, .quick-dates button:disabled { opacity: .8; cursor: not-allowed; }
+  .complaint-card { overflow: hidden; }
+  .choice-list { display: grid; gap: 7px; padding: 14px 18px 0; }
+  .choice-card { display: grid; gap: 4px; padding: 11px; border: 1px solid #ffffff16; border-radius: 7px; background: #17191f; }
+  .choice-card.selected { border-color: #7969f2; background: #211f32; }
+  .choice-card strong { color: #dedee8; font-size: 11px; }
+  .choice-card small, .field-help, .privacy-note { color: #9ca0ab; font-size: 10px; line-height: 1.55; }
+  .preview-secondary { justify-self: start; }
+  .privacy-note { margin: 0; padding: 0 18px 16px; }
+  .small-count { padding: 4px 7px; border: 1px solid #6255a966; border-radius: 5px; color: #c8c0ff; background: #262238; font-size: 10px; white-space: nowrap; }
+  .overview-empty { display: grid; min-height: 105px; place-items: center; padding: 16px; color: #a1a1aa; font-size: 11px; text-align: center; }
+  .mini-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 13px; }
+  .mini-stats > div { display: grid; gap: 5px; padding: 11px; border-radius: 7px; background: #191b22; }
+  .mini-stats span, .mini-stats small { color: #9ca0ab; font-size: 10px; }
+  .mini-stats strong { color: #e6e5ec; font-size: 16px; }
+  .mini-footer { display: flex; justify-content: space-between; padding: 11px 14px; border-top: 1px solid #ffffff12; color: #b7b7c1; font-size: 10px; }
+  .inbox-notice { display: flex; gap: 10px; padding: 13px 15px; border: 1px solid #ffffff17; border-radius: 8px; color: #d0d0d8; background: #171920; font-size: 12px; }
+  .inbox-notice > span { color: #b8b2d8; }
+  .inbox-stats, .list-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .inbox-stat, .list-stats article { display: grid; gap: 7px; min-height: 60px; padding: 12px 14px; border: 1px solid transparent; border-radius: 8px; background: #17181f; }
+  .inbox-stat span, .list-stats span { color: #a5a6b0; font-size: 11px; }
+  .inbox-stat strong, .list-stats strong { color: #ededf2; font-size: 17px; }
+  .inbox-stat.active { border-color: #7365de; }
+  .inbox-stat.done span { color: #78c89b; }
+  .inbox-empty, .generic-empty { display: grid; min-height: 205px; justify-items: center; align-content: center; padding: 28px; text-align: center; }
+  .large-empty-icon { display: grid; width: 40px; height: 40px; margin-bottom: 9px; place-items: center; border: 1px solid #ffffff17; border-radius: 50%; color: #a8a8b5; background: #1b1c23; font-size: 17px; }
+  .inbox-empty h2, .generic-empty h2 { margin: 0; font-size: 14px; }
+  .inbox-empty p, .generic-empty p { margin: 7px 0 0; color: #9ca0ab; font-size: 11px; }
+  .calendar-actions, .heading-actions { display: flex; align-items: center; gap: 8px; }
+  .calendar-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .calendar-toolbar > div { display: flex; align-items: center; gap: 6px; }
+  .calendar-toolbar input, .calendar-toolbar select { height: 32px; padding: 0 9px; border: 1px solid #ffffff17; border-radius: 6px; color: #9ca0ab; background: #101217; font: inherit; font-size: 10px; }
+  .calendar-board { display: grid; grid-template-columns: 58px repeat(7, minmax(112px, 1fr)); max-height: calc(100vh - 190px); overflow: auto; border: 1px solid #ffffff18; border-radius: 9px; background: #101115; }
+  .calendar-day-head { position: sticky; top: 0; z-index: 1; display: grid; min-height: 52px; align-content: center; gap: 3px; padding: 7px; border-right: 1px solid #ffffff18; border-bottom: 1px solid #ffffff18; background: #16171d; }
+  .calendar-day-head strong { color: #e5e5eb; font-size: 12px; }
+  .calendar-day-head span { color: #a1a1aa; font-size: 10px; }
+  .calendar-day-head.today strong { color: #a99af7; }
+  .time-head { color: #9ca0ab; font-size: 10px; }
+  .calendar-hour { min-height: 58px; padding: 7px; border-right: 1px solid #ffffff18; border-bottom: 1px dashed #ffffff13; color: #a1a1aa; font-size: 10px; }
+  .calendar-slot { min-height: 58px; border-right: 1px solid #ffffff18; border-bottom: 1px dashed #ffffff13; }
+  .documents-layout { display: grid; grid-template-columns: 235px minmax(0, 1fr); align-items: start; gap: 14px; }
+  .documents-sidebar { display: grid; gap: 10px; padding: 12px; }
+  .search-preview { display: flex; min-width: 0; align-items: center; gap: 8px; padding-left: 9px; border: 1px solid #ffffff17; border-radius: 7px; color: #9ca0ab; background: #101217; }
+  .search-preview input { border: 0; background: transparent; outline: 0; }
+  .side-label { margin-top: 8px; color: #a1a1aa; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .document-nav-item, .folder-item { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 7px; border-radius: 6px; color: #b9bac4; font-size: 10px; }
+  .document-nav-item b { margin-left: auto; color: #e7b650; }
+  .folder-item { color: #9699a4; }
+  .documents-content { display: grid; gap: 14px; min-width: 0; }
+  .document-list { overflow: hidden; }
+  .document-row { display: grid; grid-template-columns: 25px minmax(0, 1fr) auto 18px; align-items: center; gap: 10px; min-height: 51px; padding: 8px 14px; border-bottom: 1px solid #ffffff10; }
+  .document-row:last-child { border-bottom: 0; }
+  .document-symbol { color: #9f8bff; font-size: 15px; }
+  .document-row > div { display: grid; gap: 3px; min-width: 0; }
+  .document-row strong { overflow: hidden; color: #e2e2e8; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .document-row small, .document-meta { color: #9ca0ab; font-size: 10px; }
+  .favorite-star { color: #e5ad46; text-align: center; }
+  .list-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .list-stats article { min-height: 60px; }
+  .case-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .list-toolbar { display: flex; gap: 10px; }
+  .list-toolbar .search-preview { width: min(390px, 100%); }
+  .list-toolbar select { width: min(190px, 100%); }
+  .table-card { overflow: hidden; }
+  .table-head { display: grid; grid-template-columns: 1.3fr 1.6fr 1fr 30px; gap: 12px; padding: 11px 14px; border-bottom: 1px solid #ffffff18; color: #a1a1aa; font-size: 10px; font-weight: 700; }
+  .cases-table-head { grid-template-columns: .55fr 1fr 1.2fr 1.1fr 1fr; }
+  .table-empty { display: grid; min-height: 150px; place-items: center; padding: 20px; color: #9ca0ab; font-size: 12px; text-align: center; }
+  @media (max-width: 1050px) { .mine-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mine-aside { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); } .mine-aside > :last-child { grid-column: 1 / -1; } }
+  @media (max-width: 760px) { .preview-heading, .calendar-heading { align-items: flex-start; flex-direction: column; } .heading-actions { width: 100%; justify-content: space-between; } .mine-layout, .mine-aside { grid-template-columns: minmax(0, 1fr); } .mine-aside, .mine-aside > :last-child { grid-column: auto; } .documents-layout { grid-template-columns: minmax(0, 1fr); } .calendar-toolbar { align-items: flex-start; flex-direction: column; } .calendar-toolbar > div:last-child { width: 100%; flex-wrap: wrap; } .calendar-toolbar input { flex: 1 1 180px; } .case-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .inbox-stats, .list-stats { grid-template-columns: minmax(0, 1fr); } .calendar-actions { flex-wrap: wrap; } .list-toolbar { flex-direction: column; } .list-toolbar .search-preview, .list-toolbar select { width: 100%; } .table-head { min-width: 620px; } .table-card { overflow-x: auto; } .preview-page { gap: 14px; } .inbox-request { align-items: flex-start; flex-direction: column; } .inbox-request-actions { width: 100%; } .inbox-request-actions button { flex: 1; } .applications-list :global(.application-entry-heading) { align-items: flex-start; flex-direction: column; } .portal-banner { min-height: 68px; padding: 10px; } .portal-banner strong { font-size: 15px; } .heading-actions { align-items: flex-start; flex-direction: column; } .position-table :global(.position-actions) { align-items: flex-end; flex-direction: column; } }
+</style>

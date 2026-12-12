@@ -135,11 +135,12 @@ import LegalLayout from "../components/LegalLayout.astro";
     </p>
     <p>
       Bei geschlossenen Tickets erstellt Wolf ein HTML-Transcript der letzten
-      höchstens 1.000 Nachrichten. Eine Kopie wird im geschlossenen Discord-
-      Ticketkanal für das Support-Team hinterlegt; eine weitere wird per Discord-DM
-      an den Ticket-Ersteller gesendet. Discord verarbeitet und speichert diese
-      Dateien nach den eigenen Bedingungen. Bei sehr großen Transcript-Dateien
-      können ältere Nachrichten zusätzlich ausgelassen werden.
+      höchstens 1.000 Nachrichten. Eine Kopie wird im vom Serverteam festgelegten
+      Archivkanal für das Support-Team hinterlegt; eine weitere wird per Discord-DM
+      an den Ticket-Ersteller gesendet. Nach erfolgreicher Archivierung löscht Wolf
+      den Ticketkanal. Discord verarbeitet und speichert diese Dateien nach den
+      eigenen Bedingungen. Bei sehr großen Transcript-Dateien können ältere
+      Nachrichten zusätzlich ausgelassen werden.
     </p>
     <p>
       Servereinstellungen, Verwarnungen und Profilangaben haben derzeit keine
@@ -148,6 +149,18 @@ import LegalLayout from "../components/LegalLayout.astro";
       einem berechtigten Löschersuchen entfernt, soweit keine gesetzlichen
       Aufbewahrungspflichten entgegenstehen. Für Auskunfts- oder Löschanfragen
       kann die oben genannte Kontaktadresse verwendet werden.
+    </p>
+    <p>
+      Bei Nutzung der Teamverwaltung speichert Wolf Teamrollen, Verfügbarkeitsstatus
+      und freiwillige Statusnotizen, ausgeschriebene Stellen sowie Bewerbungen
+      einschließlich Bewerbungstext, Bearbeitungsstatus und prüfender Teamleitung.
+      Teamleitungen und Serveradministratoren können diese Bewerbungen einsehen.
+      Offene Ticket-Zuweisungen und Moderationsaktivitäten (Aktion, betroffene
+      Person, Moderator, Begründung und Zeitpunkt) werden ebenfalls gespeichert
+      und sind für Teamleitungen und Serveradministratoren sichtbar. Für diese
+      Teamdaten ist derzeit keine automatische Löschfrist eingerichtet. Anfragen
+      zur Auskunft oder Löschung können an die oben genannte Kontaktadresse
+      gerichtet werden.
     </p>
   </section>
 
@@ -260,8 +273,9 @@ import LegalLayout from "../components/LegalLayout.astro";
       Wolf erstellt nach der derzeitigen Implementierung keine
       Profiling-Auswertungen und trifft keine automatisierten Entscheidungen
       mit rechtlicher oder ähnlich erheblicher Wirkung im Sinne von Art. 22
-      DSGVO. Moderationsaktionen werden durch berechtigte Servermitglieder
-      ausgelöst.
+      DSGVO. Bewerbungen werden von berechtigten Teamleitungen oder
+      Serveradministratoren manuell geprüft; Moderationsaktionen werden durch
+      berechtigte Servermitglieder ausgelöst.
     </p>
   </section>
 

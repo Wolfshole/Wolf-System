@@ -16,6 +16,7 @@ import {
   saveGuildSettings,
   getGuildTicketPanels,
   saveGuildTicketPanel,
+  saveGuildTicketTranscriptChannel,
   setGuildModuleEnabled,
   setGuildTicketModuleEnabled,
   getUserPreferences,
@@ -171,6 +172,24 @@ export async function POST({ request, params }) {
       const enabled = form.get("enabled") === "true";
       await setGuildTicketModuleEnabled(params.guildId, enabled);
       return Response.json({ ok: true, enabled });
+    }
+    if (action === "save_transcript_channel") {
+      const transcriptChannelId = String(form.get("transcript_channel_id") || "");
+      const channels = await fetchBotTextChannels(params.guildId);
+      if (
+        transcriptChannelId &&
+        !channels.some((channel) => channel.id === transcriptChannelId)
+      ) {
+        return new Response("Wähle einen gültigen Textkanal für Ticket-Transcripts.", {
+          status: 400,
+        });
+      }
+
+      await saveGuildTicketTranscriptChannel(params.guildId, transcriptChannelId || null);
+      return new Response(null, {
+        status: 303,
+        headers: { Location: `/dashboard/${params.guildId}/ticket?saved=1` },
+      });
     }
     if (action !== "save_panel" && action !== "publish_panel") {
       return Response.json({ ok: false, error: "Ungültige Ticket-Aktion." }, { status: 400 });

@@ -1,5 +1,5 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require("discord.js");
-const { getModerationCommandAccess } = require("../utils/api");
+const { getModerationCommandAccess, recordModerationActivity } = require("../utils/api");
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -26,6 +26,12 @@ module.exports = {
     try {
       const amount = interaction.options.getInteger("anzahl");
       const deleted = await interaction.channel.bulkDelete(amount, true);
+      void recordModerationActivity({
+        guildId: interaction.guild.id,
+        moderatorId: interaction.user.id,
+        action: "clear",
+        reason: `${deleted.size} Nachrichten in #${interaction.channel.name}`,
+      });
       return interaction.reply({ content: `${deleted.size} Nachrichten wurden gelöscht.`, ephemeral: true });
     } catch {
       return interaction.reply({ content: "Nachrichten konnten nicht gelöscht werden. Prüfe meine Berechtigungen.", ephemeral: true });

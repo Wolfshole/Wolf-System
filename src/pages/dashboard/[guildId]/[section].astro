@@ -3,6 +3,7 @@ import DashboardLayout from "../../../components/DashboardLayout.astro";
 import CustomSelect from "../../../components/CustomSelect.astro";
 import ModuleStatusBanner from "../../../components/ModuleStatusBanner.astro";
 import {
+  fetchBotGuildMember,
   fetchBotGuildChannels,
   fetchBotRoles,
   fetchBotTextChannels,
@@ -10,13 +11,19 @@ import {
 } from "../../../lib/server/auth.mjs";
 import { translator } from "../../../lib/i18n.mjs";
 import {
-  getBotGuilds,
   getGuildSettings,
+  getGuildTeamConfig,
+  getGuildTeamFeatures,
   hasBotJoinedGuild,
   getUnreadNotificationCount,
+  getBotGuilds,
   getGuildTicketPanels,
   getUserPreferences,
 } from "../../../lib/server/db.mjs";
+import {
+  defaultTeamFeatures,
+  teamFeatureGroups,
+} from "../../../lib/team-features.mjs";
 
 const session = await readDashboardSession(Astro.request);
 if (!session) return Astro.redirect("/api/auth/login");
@@ -25,15 +32,43 @@ const preferences = await getUserPreferences(session.user.id);
 const t = translator(preferences.language);
 const notificationCount = await getUnreadNotificationCount(session.user.id);
 const { guildId, section } = Astro.params;
-const guild = session.guilds.find((entry) => entry.id === guildId);
-if (!guild) return Astro.redirect("/dashboard");
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+const teamIsAdmin = Boolean(manageableGuild);
+let teamIsLead = false;
+let isTeamOnly = false;
+let guild = manageableGuild;
+if (section === "teamverwaltung") {
+  const [teamConfig, member] = await Promise.all([
+    getGuildTeamConfig(guildId),
+    fetchBotGuildMember(guildId, session.user.id),
+  ]);
+  teamIsLead = Boolean(member?.roles.some((roleId) => teamConfig.leadRoleIds.includes(roleId)));
+  const isTeamMember = Boolean(member && (
+    teamIsAdmin ||
+    teamIsLead ||
+    member.roles.some((roleId) => teamConfig.rankRoleIds.includes(roleId))
+  ));
+  if (!isTeamMember) return Astro.redirect("/dashboard");
+  if (!guild) {
+    const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+    if (!botGuild) return Astro.redirect("/dashboard");
+    guild = { id: botGuild.guild_id, name: botGuild.name, icon: botGuild.icon };
+  }
+  isTeamOnly = !teamIsAdmin;
+  if (isTeamOnly) return Astro.redirect(`/team-dashboard/${guildId}`);
+} else if (!guild) {
+  return Astro.redirect("/dashboard");
+}
 if (section === "reports") return Astro.redirect(`/dashboard/${guildId}/moderation`);
 
-const botGuildIds = (await getBotGuilds()).map((entry) => entry.guild_id);
 const botIsInGuild = await hasBotJoinedGuild(guildId);
 const settings = await getGuildSettings(guildId);
 const ticketPanels = section === "ticket" ? await getGuildTicketPanels(guildId) : [];
 const ticketsEnabled = settings.modules.tickets !== false;
+const teamFeatures = {
+  ...defaultTeamFeatures,
+  ...(section === "teamverwaltung" ? await getGuildTeamFeatures(guildId) : {}),
+};
 const moduleKeys = {
   willkommen: "welcome",
   logging: "logging",
@@ -76,7 +111,6 @@ const sections = {
 const titleKey = sections[section];
 if (!titleKey) return Astro.redirect(`/dashboard/${guildId}/uebersicht`);
 const title = t(titleKey);
-
 let channels = [];
 let channelError = "";
 if (botIsInGuild && ["willkommen", "logging", "moderation"].includes(section)) {
@@ -161,10 +195,10 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
 <DashboardLayout
   user={session.user}
   guild={guild}
-  botGuildIds={botGuildIds}
   activeSection={section}
   preferences={preferences}
   notificationCount={notificationCount}
+  isTeamOnly={isTeamOnly}
   title={`${title} · ${guild.name}`}
 >
   <div class="content">
@@ -173,7 +207,7 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
       <div>
         <div class="eyebrow">{guild.name.toUpperCase()} · {t("guildConfig")}</div>
         <h1>{title}</h1>
-        <p>{section === "willkommen" ? (preferences.language === "en" ? "Welcome new members and send a message when they leave." : "Begrüße neue Mitglieder und verabschiede sie mit einer eigenen Nachricht.") : section === "logging" ? t("loggingDescription") : section === "api" ? t("apiDescription") : section === "uebersicht" ? t("moduleOverview") : section === "moderation" ? t("moderationOverview") : section === "ticket" ? t("ticketDescription") : t("moduleComingSoon")}</p>
+        <p>{section === "willkommen" ? (preferences.language === "en" ? "Welcome new members and send a message when they leave." : "Begrüße neue Mitglieder und verabschiede sie mit einer eigenen Nachricht.") : section === "logging" ? t("loggingDescription") : section === "api" ? t("apiDescription") : section === "uebersicht" ? t("moduleOverview") : section === "moderation" ? t("moderationOverview") : section === "ticket" ? t("ticketDescription") : section === "teamverwaltung" ? "Team, Verfügbarkeit, Bewerbungen, Ränge und Ticketzuweisungen verwalten." : t("moduleComingSoon")}</p>
       </div>
       {botIsInGuild ? <span class="bot-status"><i></i> {t("botConnected")}</span> : <span class="bot-status missing">{t("botNotInvited")}</span>}
     </div>
@@ -186,6 +220,49 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
           <p>{t("inviteDescription")}</p>
         </div>
         <a class="primary-button" href={`/api/bot/invite?guild_id=${guildId}`}>{t("inviteBot")} <span>↗</span></a>
+      </section>
+    ) : section === "teamverwaltung" ? (
+      <section class="team-management-hub" data-team-hub data-api={`/api/dashboard/${guildId}/team`}>
+        <div class="team-open-banner">
+          <a class="primary-button" href={`/team-dashboard/${guildId}`} target="_blank" rel="noreferrer">↗ Team-Dashboard öffnen</a>
+          <button type="button" data-copy-team-link aria-label="Team-Dashboard-Link kopieren">⛓</button>
+          <a class="team-open-text" href={`/team-dashboard/${guildId}`}>Zum Team-Dashboard →</a>
+        </div>
+        <div class="team-module-banner" data-team-module-banner>
+          <span class="team-module-icon">✓</span>
+          <div><strong data-team-module-title>Team-Modul aktiviert</strong><p data-team-module-description>Das Team-Dashboard ist für berechtigte Teammitglieder verfügbar.</p></div>
+          <button type="button" data-team-module-toggle>Deaktivieren</button>
+        </div>
+        <div class="team-setup-bar">
+          <strong>Einrichtung</strong>
+          <span>Module und Teamzugriff einrichten</span>
+          <a class="team-tour-link" href={`/team-dashboard/${guildId}/tour`}>⚙ Einrichtungstour starten →</a>
+        </div>
+
+        {teamFeatureGroups.map((group) => (
+          <section class="team-feature-group">
+            <header><h2>{group.title}</h2><p>{group.description}</p></header>
+            <div class="team-feature-grid">
+              {group.features.map((feature) => (
+                <article class="team-feature-card" data-team-feature={feature.key} data-feature-phase={feature.phase} data-default-enabled={String(teamFeatures[feature.key])}>
+                  <div class="team-feature-heading">
+                    <span class="team-feature-icon">{feature.icon}</span>
+                    <div><h3>{feature.title}</h3><span class:list={["team-feature-badge", { planned: feature.phase !== "active" }]} data-feature-badge>{feature.phase === "active" ? "Aktiv" : "In Vorbereitung"}</span></div>
+                    {feature.phase === "active" && feature.key !== "team_profile" && feature.key !== "careers" ? (
+                      <button type="button" class="team-feature-switch" data-feature-toggle aria-label={`${feature.title} aktivieren oder deaktivieren`} aria-pressed={teamFeatures[feature.key]}></button>
+                    ) : null}
+                  </div>
+                  <p>{feature.description}</p>
+                  <div class="team-feature-actions">
+                    {feature.configurable ? <a href={`/team-dashboard/${guildId}/tour`}>⚙ Einrichten</a> : null}
+                    {feature.phase === "active" ? <a href={`/team-dashboard/${guildId}`} target="_blank" rel="noreferrer">↗ Im Team-Dashboard öffnen</a> : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        ))}
+
       </section>
     ) : section === "willkommen" ? (
       <div class="settings-grid">
@@ -317,6 +394,28 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
         {ticketError ? <div class="error-notice">{ticketError}</div> : null}
         {ticketOptionsMessage ? <div class="error-notice">{ticketOptionsMessage}</div> : null}
         <ModuleStatusBanner guildId={guildId} moduleKey="tickets" enabled={ticketsEnabled} t={t} />
+
+        <section class="ticket-panels-card ticket-archive-card">
+          <header><h2>{t("ticketTranscriptChannel")}</h2></header>
+          <form class="ticket-archive-form" action={`/api/dashboard/${guildId}`} method="POST">
+            <input type="hidden" name="settings_section" value="ticket" />
+            <input type="hidden" name="ticket_action" value="save_transcript_channel" />
+            <p>{t("ticketTranscriptChannelDescription")}</p>
+            <label class="field-label" for="ticket-transcript-channel-select">{t("ticketTranscriptChannel")}</label>
+            <CustomSelect
+              id="ticket-transcript-channel-select"
+              name="transcript_channel_id"
+              options={[
+                { value: "", label: t("ticketTranscriptChannelUnset") },
+                ...ticketPanelChannels.map((channel) => ({ value: channel.id, label: `# ${channel.name}` })),
+              ]}
+              value={settings.ticket_transcript_channel_id || ""}
+              placeholder={t("selectChannel")}
+              emptyMessage={t("ticketNoOptionsAvailable")}
+            />
+            <button type="submit" class="secondary-button">{t("save")}</button>
+          </form>
+        </section>
 
         <section class="ticket-panels-card">
           <header><h2>{t("ticketPanelsTitle")}</h2></header>
@@ -953,6 +1052,357 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
     publishPanelButton?.addEventListener("click", () => void savePanel(true));
 </script>
 
+<script>
+  const teamRoot = document.querySelector("[data-team-dashboard]");
+  if (teamRoot) {
+    const endpoint = teamRoot.dataset.api;
+    const createElement = (tag, className = "", text = "") => {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      element.textContent = text;
+      return element;
+    };
+    const send = async (payload) => {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response.json();
+    };
+    const showFormStatus = (form, message) => {
+      const status = form.querySelector("[data-team-form-status]");
+      if (status) status.textContent = message;
+    };
+    const rankList = teamRoot.querySelector("[data-team-rank-list]");
+    const rankValues = teamRoot.querySelector("[data-team-rank-values]");
+    const renderRankRoles = (rankRoleIds, roleNames) => {
+      if (!rankList || !rankValues) return;
+      rankList.replaceChildren();
+      rankRoleIds.forEach((roleId, index) => {
+        const row = createElement("li", "team-rank-item");
+        row.dataset.roleId = roleId;
+        row.append(createElement("span", "", roleNames.get(roleId) || roleId));
+        const actions = createElement("div", "team-rank-actions");
+        for (const [label, delta] of [["↑", -1], ["↓", 1]]) {
+          const button = createElement("button", "secondary-button team-rank-move", label);
+          button.type = "button";
+          button.disabled = index + delta < 0 || index + delta >= rankRoleIds.length;
+          button.setAttribute("aria-label", delta < 0 ? "Rang nach oben" : "Rang nach unten");
+          button.addEventListener("click", () => {
+            const reordered = Array.from(rankList.children, (item) => item.dataset.roleId);
+            const [moved] = reordered.splice(index, 1);
+            reordered.splice(index + delta, 0, moved);
+            renderRankRoles(reordered, roleNames);
+          });
+          actions.append(button);
+        }
+        const remove = createElement("button", "secondary-button team-rank-move", "Entfernen");
+        remove.type = "button";
+        remove.addEventListener("click", () => {
+          renderRankRoles(rankRoleIds.filter((id) => id !== roleId), roleNames);
+        });
+        actions.append(remove);
+        row.append(actions);
+        rankList.append(row);
+      });
+      rankValues.value = JSON.stringify(rankRoleIds);
+    };
+    const loadTeam = async () => {
+      const loadStatus = teamRoot.querySelector("[data-team-load-status]");
+      if (loadStatus) loadStatus.textContent = "Wird geladen …";
+      try {
+        const response = await fetch(endpoint);
+        if (!response.ok) throw new Error(await response.text());
+        const data = await response.json();
+        if (loadStatus) loadStatus.textContent = "";
+        const availability = teamRoot.querySelector('[data-team-action="availability"]');
+        if (availability) {
+          availability.elements.namedItem("status").value = data.ownStatus.status;
+          availability.elements.namedItem("note").value = data.ownStatus.note || "";
+        }
+        const roles = new Map(data.roles.map((role) => [role.id, role.name]));
+        for (const [selectName, roleIds] of [["leadRoleIds", data.config.leadRoleIds]]) {
+          const select = teamRoot.querySelector(`[name="${selectName}"]`);
+          if (select) Array.from(select.options).forEach((option) => {
+            option.selected = roleIds.includes(option.value);
+          });
+        }
+        renderRankRoles(data.config.rankRoleIds, roles);
+        const positionRankSelect = teamRoot.querySelector('[data-team-action="position_create"] [name="rankRoleId"]');
+        if (positionRankSelect) {
+          Array.from(positionRankSelect.options).forEach((option) => {
+            if (option.value && !data.config.rankRoleIds.includes(option.value)) option.remove();
+          });
+          const rankOrder = new Map(data.config.rankRoleIds.map((roleId, index) => [roleId, index]));
+          Array.from(positionRankSelect.options)
+            .filter((option) => option.value)
+            .sort((left, right) => rankOrder.get(left.value) - rankOrder.get(right.value))
+            .forEach((option) => positionRankSelect.append(option));
+        }
+        const roster = teamRoot.querySelector("[data-team-roster]");
+        roster.replaceChildren();
+        if (!data.teamMembers?.length) {
+          roster.append(createElement("p", "", "Noch keine Teamrollen konfiguriert oder keine Teammitglieder gefunden."));
+        }
+        for (const member of data.teamMembers || []) {
+          const card = createElement("article", "team-row");
+          const details = createElement("div");
+          details.append(createElement("strong", "", member.username));
+          details.append(createElement("small", "", `Discord-ID: ${member.userId}`));
+          const rank = member.roles.find((roleId) => data.config.rankRoleIds.includes(roleId));
+          details.append(createElement("small", "", `Rang: ${roles.get(rank) || "Teamleitung"}`));
+          const availabilityText = member.status.status === "limited"
+            ? `Eingeschränkt verfügbar${member.status.note ? ` · ${member.status.note}` : ""}`
+            : "Normal verfügbar";
+          details.append(createElement("small", "team-availability", availabilityText));
+          card.append(details);
+          if (data.isLead || data.isAdmin) {
+            const controls = createElement("div", "team-row-controls");
+            const select = createElement("select");
+            select.append(new Option("Rang entfernen", ""));
+            for (const roleId of data.config.rankRoleIds) {
+              if (roles.has(roleId)) select.append(new Option(roles.get(roleId), roleId));
+            }
+            select.value = rank || "";
+            const button = createElement("button", "secondary-button", "Rang speichern");
+            button.type = "button";
+            button.addEventListener("click", async () => {
+              button.disabled = true;
+              try {
+                await send({ action: "change_rank", userId: member.userId, rankRoleId: select.value });
+                await loadTeam();
+              } catch (error) {
+                window.alert(error.message);
+              } finally {
+                button.disabled = false;
+              }
+            });
+            controls.append(select, button);
+            card.append(controls);
+          }
+          roster.append(card);
+        }
+
+        const positions = teamRoot.querySelector("[data-team-positions]");
+        if (positions) {
+          positions.replaceChildren();
+          for (const position of data.positions || []) {
+            const row = createElement("div", "team-position-row");
+            row.append(createElement("span", "", `${position.title}${position.is_open ? " · Offen" : " · Geschlossen"}`));
+            if (position.is_open && data.isAdmin) {
+              const close = createElement("button", "secondary-button", "Schließen");
+              close.type = "button";
+              close.addEventListener("click", async () => {
+                try {
+                  await send({ action: "position_close", positionId: position.position_id });
+                  await loadTeam();
+                } catch (error) {
+                  window.alert(error.message);
+                }
+              });
+              row.append(close);
+            }
+            positions.append(row);
+          }
+        }
+
+        const applications = teamRoot.querySelector("[data-team-applications]");
+        if (applications) {
+          applications.replaceChildren();
+          const pending = (data.applications || []).filter((application) => application.status === "pending");
+          if (!pending.length) applications.append(createElement("p", "", "Keine offenen Bewerbungen."));
+          for (const application of pending) {
+            const row = createElement("article", "team-row");
+            const details = createElement("div");
+            const position = data.positions.find((entry) => entry.position_id === application.position_id);
+            details.append(createElement("strong", "", position?.title || "Geschlossene Stelle"));
+            details.append(createElement("small", "", `Bewerber-ID: ${application.user_id}`));
+            details.append(createElement("p", "team-application-message", application.message));
+            row.append(details);
+            for (const [status, label] of [["accepted", "Annehmen"], ["rejected", "Ablehnen"]]) {
+              const button = createElement("button", "secondary-button", label);
+              button.type = "button";
+              button.addEventListener("click", async () => {
+                const note = window.prompt("Optionale Rückmeldung an die Bewerbung:", "") || "";
+                try {
+                  await send({ action: "application_review", applicationId: application.application_id, status, note });
+                  await loadTeam();
+                } catch (error) {
+                  window.alert(error.message);
+                }
+              });
+              row.append(button);
+            }
+            applications.append(row);
+          }
+        }
+
+        const tickets = teamRoot.querySelector("[data-team-tickets]");
+        if (tickets) {
+          tickets.replaceChildren();
+          if (!data.tickets?.length) tickets.append(createElement("p", "", "Keine offenen Tickets."));
+          for (const ticket of data.tickets || []) {
+            const row = createElement("article", "team-row");
+            const details = createElement("div");
+            details.append(createElement("strong", "", `#${ticket.name}`));
+            details.append(createElement("small", "", `Ersteller-ID: ${ticket.ownerId || "Unbekannt"}`));
+            row.append(details);
+            const select = createElement("select");
+            select.append(new Option("Zuweisung wählen", ""));
+            for (const member of data.teamMembers || []) {
+              select.append(new Option(member.username, member.userId));
+            }
+            select.value = ticket.assignedUserId;
+            select.addEventListener("change", async () => {
+              if (!select.value) return;
+              try {
+                await send({ action: "assign_ticket", channelId: ticket.id, userId: select.value });
+              } catch (error) {
+                window.alert(error.message);
+              }
+            });
+            row.append(select);
+            tickets.append(row);
+          }
+        }
+
+        const activity = teamRoot.querySelector("[data-team-activity]");
+        if (activity) {
+          activity.replaceChildren();
+          if (!data.activity?.length) activity.append(createElement("p", "", "Noch keine Moderationsaktivitäten protokolliert."));
+          for (const entry of data.activity || []) {
+            const row = createElement("article", "team-row");
+            row.append(createElement("strong", "", entry.action));
+            row.append(createElement("small", "", `Moderator: ${entry.moderator_id} · Ziel: ${entry.target_id || "—"}`));
+            row.append(createElement("small", "", entry.reason || "Kein Grund hinterlegt"));
+            activity.append(row);
+          }
+        }
+      } catch (error) {
+        if (loadStatus) loadStatus.textContent = error instanceof Error ? error.message : "Teamdaten konnten nicht geladen werden.";
+      }
+    };
+
+    teamRoot.querySelectorAll("form[data-team-action]").forEach((form) => {
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const action = form.dataset.teamAction;
+        const values = new FormData(form);
+        const payload = { action };
+        if (action === "configure") {
+          payload.leadRoleIds = Array.from(form.elements.namedItem("leadRoleIds").selectedOptions, (option) => option.value);
+          payload.rankRoleIds = JSON.parse(rankValues.value);
+        } else {
+          for (const [key, value] of values.entries()) payload[key] = value;
+        }
+        try {
+          await send(payload);
+          showFormStatus(form, "Gespeichert.");
+          if (action === "position_create") form.reset();
+          await loadTeam();
+        } catch (error) {
+          showFormStatus(form, error instanceof Error ? error.message : "Speichern fehlgeschlagen.");
+        }
+      });
+    });
+    teamRoot.querySelector("[data-add-team-rank]")?.addEventListener("click", () => {
+      const picker = teamRoot.querySelector("[data-rank-role-picker]");
+      if (!picker.value) return;
+      const current = JSON.parse(rankValues.value);
+      if (current.includes(picker.value)) return;
+      const names = new Map(Array.from(picker.options, (option) => [option.value, option.textContent]));
+      current.push(picker.value);
+      renderRankRoles(current, names);
+      picker.value = "";
+    });
+    void loadTeam();
+  }
+</script>
+
+<script>
+  const hub = document.querySelector("[data-team-hub]");
+  if (hub) {
+    const api = hub.dataset.api;
+    const send = async (payload) => {
+      const response = await fetch(api, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response.json();
+    };
+    const renderFeatureState = (features) => {
+      hub.querySelectorAll("[data-team-feature]").forEach((card) => {
+        const key = card.dataset.teamFeature;
+        const enabled = features[key] ?? card.dataset.defaultEnabled === "true";
+        const toggle = card.querySelector("[data-feature-toggle]");
+        const badge = card.querySelector("[data-feature-badge]");
+        if (toggle) {
+          toggle.classList.toggle("enabled", enabled);
+          toggle.setAttribute("aria-pressed", String(enabled));
+          toggle.setAttribute("aria-label", `${enabled ? "Deaktivieren" : "Aktivieren"}: ${card.querySelector("h3").textContent}`);
+        }
+        if (badge && card.dataset.featurePhase === "active") badge.textContent = enabled ? "Aktiv" : "Deaktiviert";
+      });
+      const enabled = features.team_profile ?? true;
+      const banner = hub.querySelector("[data-team-module-banner]");
+      banner.classList.toggle("disabled", !enabled);
+      hub.querySelector("[data-team-module-title]").textContent = enabled ? "Modul aktiviert" : "Modul deaktiviert";
+      hub.querySelector("[data-team-module-description]").textContent = enabled
+        ? "Aktuell ist dieses Modul aktiviert. Berechtigte Teammitglieder können das Team-Dashboard öffnen."
+        : "Das Team-Dashboard ist für Teammitglieder deaktiviert.";
+      hub.querySelector("[data-team-module-toggle]").textContent = enabled ? "Deaktivieren" : "Aktivieren";
+    };
+    const load = async () => {
+      const response = await fetch(api);
+      if (!response.ok) throw new Error(await response.text());
+      const data = await response.json();
+      renderFeatureState(data.features || {});
+    };
+
+    hub.querySelectorAll("[data-feature-toggle]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const card = button.closest("[data-team-feature]");
+        const key = card.dataset.teamFeature;
+        const enabled = button.getAttribute("aria-pressed") !== "true";
+        button.disabled = true;
+        try {
+          await send({ action: "feature_toggle", featureKey: key, enabled });
+          await load();
+        } catch (error) {
+          window.alert(error instanceof Error ? error.message : "Modulstatus konnte nicht gespeichert werden.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+    hub.querySelector("[data-team-module-toggle]").addEventListener("click", async () => {
+      const button = hub.querySelector("[data-team-module-toggle]");
+      const enabled = button.textContent.trim() !== "Aktivieren";
+      button.disabled = true;
+      try {
+        await send({ action: "feature_toggle", featureKey: "team_profile", enabled: !enabled });
+        await load();
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : "Modulstatus konnte nicht gespeichert werden.");
+      } finally {
+        button.disabled = false;
+      }
+    });
+    hub.querySelector("[data-copy-team-link]").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(new URL(`/team-dashboard/${location.pathname.split("/")[2]}`, location.origin).toString());
+      } catch (error) {
+        window.alert("Der Link konnte nicht in die Zwischenablage kopiert werden.");
+      }
+    });
+    void load().catch((error) => window.alert(error.message));
+  }
+</script>
+
 <style>
   .content { max-width: 1110px; margin: 0 auto; }
   .breadcrumb { display: flex; align-items: center; gap: 9px; margin: 2px 0 25px; color: #6f6e7a; font-size: 10px; }
@@ -1020,6 +1470,10 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .ticket-panels-card { overflow: hidden; border: 1px solid #30313b; border-radius: 9px; background: #15161c; }
   .ticket-panels-card > header { padding: 17px 22px; border-bottom: 1px solid #30313b; }
   .ticket-panels-card > header h2 { margin: 0; font-size: 14px; }
+  .ticket-archive-form { display: grid; max-width: 520px; gap: 10px; padding: 18px 22px; }
+  .ticket-archive-form p { margin: 0; color: #94929f; font-size: 11px; line-height: 1.65; }
+  .ticket-archive-form .field-label { margin: 2px 0 -4px; }
+  .ticket-archive-form .secondary-button { justify-self: start; margin-top: 4px; }
   .ticket-panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 22px; }
   .ticket-panel-row, .ticket-new-panel-button { display: flex; min-height: 62px; align-items: center; justify-content: space-between; gap: 14px; padding: 0 16px; border: 1px solid #30313b; border-radius: 8px; color: #dedce5; background: #15161c; }
   .ticket-panel-row strong, .ticket-new-panel-button span { overflow: hidden; font-size: 12px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
@@ -1098,6 +1552,72 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .http-method.post { color: #83dba9; background: #1d3028; }
   .api-endpoint pre { overflow-x: auto; margin: 9px 0 0; padding: 10px; border-radius: 6px; background: #101116; }
   .planned-module a { display: inline-flex; gap: 8px; margin-top: 18px; color: #b9a2ff; font-size: 10px; }
+  .team-dashboard { display: grid; gap: 15px; }
+  .team-panel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 14px; }
+  .team-dashboard .settings-card { min-width: 0; }
+  .team-dashboard .settings-card > p { margin: 0 0 14px; color: #92919e; font-size: 10px; line-height: 1.6; }
+  .team-dashboard form { display: grid; gap: 8px; }
+  .team-dashboard input, .team-dashboard select { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid #34323f; border-radius: 7px; color: #e6e2ef; background: #15151d; font: inherit; font-size: 10px; }
+  .team-dashboard select[multiple] { height: auto; }
+  .team-dashboard select option { padding: 5px; }
+  .team-dashboard .field-label { margin: 8px 0 0; }
+  .team-dashboard [data-team-form-status] { min-height: 14px; margin: 5px 0 0; color: #b8e4c4; font-size: 10px; overflow-wrap: anywhere; }
+  .team-data-card { display: grid; gap: 14px; }
+  .team-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+  .team-card-heading h2 { margin: 0 0 5px; }
+  .team-card-heading p { margin: 0; color: #92919e; font-size: 10px; }
+  .team-list { display: grid; gap: 9px; }
+  .team-row, .team-position-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px; border: 1px solid #30313b; border-radius: 8px; background: #14151b; }
+  .team-row > div:first-child { display: grid; gap: 4px; min-width: 0; }
+  .team-row strong, .team-position-row { font-size: 11px; }
+  .team-row small { color: #92919e; font-size: 9px; overflow-wrap: anywhere; }
+  .team-row .team-availability { color: #c8b7ff; }
+  .team-row-controls { display: flex; align-items: center; gap: 8px; }
+  .team-row-controls select, .team-row > select { max-width: 190px; }
+  .team-application-message { margin: 5px 0 0; color: #c9c6d1; font-size: 10px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .team-application-link { display: inline-block; margin-top: 14px; color: #b9a2ff; font-size: 10px; }
+  .team-position-row { margin-top: 8px; }
+  .team-rank-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+  .team-rank-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid #30313b; border-radius: 7px; color: #dedce5; background: #14151b; font-size: 10px; }
+  .team-rank-actions { display: flex; gap: 5px; }
+  .team-rank-move { min-height: 28px; padding: 0 8px; font-size: 9px; }
+  .team-management-hub { display: grid; gap: 22px; }
+  .team-open-banner { display: flex; align-items: center; gap: 8px; padding: 11px 13px; border: 1px solid #302c53; border-radius: 8px; background: #19182a; }
+  .team-open-banner .primary-button { min-height: 32px; }
+  .team-open-banner > button { width: 32px; height: 32px; border: 0; border-radius: 7px; color: #a995ed; background: #242132; cursor: pointer; }
+  .team-open-text { margin-left: auto; color: #a995ed; font-size: 10px; text-decoration: none; }
+  .team-module-banner { display: flex; align-items: center; gap: 13px; padding: 15px 18px; border: 1px solid #234732; border-radius: 8px; color: #69d996; background: #10251a; }
+  .team-module-banner.disabled { border-color: #583d3a; color: #e6aaa1; background: #291a1a; }
+  .team-module-icon { display: grid; width: 25px; height: 25px; flex: 0 0 25px; place-items: center; border: 2px solid currentColor; border-radius: 50%; font-weight: 800; }
+  .team-module-banner strong { font-size: 11px; }
+  .team-module-banner p { margin: 4px 0 0; font-size: 10px; opacity: .8; }
+  .team-module-banner button { margin-left: auto; padding: 6px 9px; border: 1px solid currentColor; border-radius: 6px; color: inherit; background: transparent; font: inherit; font-size: 9px; cursor: pointer; }
+  .team-setup-bar { display: flex; align-items: center; gap: 13px; padding: 14px 18px; border: 1px solid #2d2e37; border-radius: 8px; background: #15161b; }
+  .team-setup-bar strong { font-size: 12px; }
+  .team-setup-bar span { margin-left: auto; color: #8d8b98; font-size: 9px; }
+  .team-setup-bar button, .team-setup-bar a { padding: 6px 8px; border: 1px solid #34323f; border-radius: 6px; color: #c3bdce; background: #191a22; font: inherit; font-size: 9px; text-decoration: none; cursor: pointer; }
+  .team-feature-group > header { margin-bottom: 11px; }
+  .team-feature-group > header h2, .team-feature-group-heading h2 { margin: 0 0 4px; font-size: 13px; }
+  .team-feature-group > header p, .team-feature-group-heading p { margin: 0; color: #85838f; font-size: 10px; }
+  .team-feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .team-feature-card { min-width: 0; padding: 13px; border: 1px solid #2d2e37; border-radius: 8px; background: linear-gradient(145deg, #15161c, #111217); }
+  .team-feature-heading { display: flex; align-items: center; gap: 9px; }
+  .team-feature-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 8px; color: #8d7ce2; background: #201e30; font-size: 15px; }
+  .team-feature-heading h3 { margin: 0; font-size: 11px; }
+  .team-feature-badge { display: inline-block; margin-top: 5px; padding: 3px 5px; border-radius: 4px; color: #73d395; background: #193124; font-size: 8px; }
+  .team-feature-badge.planned { color: #d3b680; background: #302719; }
+  .team-feature-switch { position: relative; width: 32px; height: 18px; flex: 0 0 32px; margin-left: auto; border: 0; border-radius: 999px; background: #41404a; cursor: pointer; }
+  .team-feature-switch::after { position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: #aaa7b2; content: ""; transition: transform .15s ease; }
+  .team-feature-switch.enabled { background: #6b5ce5; }
+  .team-feature-switch.enabled::after { transform: translateX(14px); background: white; }
+  .team-feature-switch:disabled { opacity: .6; cursor: wait; }
+  .team-feature-card > p { min-height: 34px; margin: 9px 0 12px; color: #85838f; font-size: 9px; line-height: 1.55; }
+  .team-feature-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+  .team-feature-actions a { color: #9c8bed; font-size: 9px; text-decoration: none; }
+  .team-feature-actions a:hover, .team-open-text:hover { color: #c4b1ff; }
   @media (max-width: 900px) { .settings-grid { grid-template-columns: minmax(0, 1fr); } .side-card { position: static; } .overview-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 900px) { .team-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 650px) { .team-row { align-items: stretch; flex-direction: column; } .team-row-controls { align-items: stretch; flex-direction: column; } .team-row-controls select, .team-row > select { max-width: none; } }
+  @media (max-width: 650px) { .team-feature-grid { grid-template-columns: 1fr; } .team-open-banner { flex-wrap: wrap; } .team-open-text { width: 100%; margin-left: 0; } .team-module-banner { align-items: flex-start; flex-wrap: wrap; } .team-module-banner button { margin-left: auto; } .team-setup-bar { flex-wrap: wrap; } .team-setup-bar span { width: 100%; margin: 0; } }
   @media (max-width: 560px) { .page-heading { align-items: flex-start; flex-direction: column; } .setup-card { align-items: flex-start; flex-wrap: wrap; } .setup-card .primary-button { width: 100%; } .overview-grid { grid-template-columns: 1fr; } .form-actions { align-items: stretch; flex-direction: column; } .form-actions .primary-button { width: 100%; } .ticket-actions { flex-direction: column; } .ticket-actions button { width: 100%; } }
 </style>

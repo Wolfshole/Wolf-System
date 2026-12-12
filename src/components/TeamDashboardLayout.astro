@@ -1,0 +1,191 @@
+---
+const {
+  user,
+  guild,
+  activePage = "start",
+  title = "Team-Dashboard",
+  pendingCount = 0,
+} = Astro.props;
+
+const userAvatar = user.avatar
+  ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=64`
+  : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(user.id) >> 22n) % 6}.png`;
+const guildIcon = guild.icon
+  ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=64`
+  : null;
+const path = `/team-dashboard/${guild.id}`;
+const mainNav = [
+  { id: "start", label: "Start", icon: "⌂", href: path },
+  { id: "meins", label: "Meins", icon: "♙", href: `${path}/meins` },
+  { id: "posteingang", label: "Posteingang", icon: "▣", href: `${path}/posteingang` },
+  { id: "kalender", label: "Kalender", icon: "▦", href: `${path}/kalender` },
+  { id: "dokumente", label: "Dokumente", icon: "▱", href: `${path}/dokumente` },
+];
+const navGroups = [
+  {
+    id: "nutzer",
+    label: "Nutzer",
+    icon: "♧",
+    items: [
+      { id: "nutzerliste", label: "Nutzerliste", icon: "♙" },
+      { id: "faelle", label: "Fälle", icon: "▤" },
+      { id: "widersprueche", label: "Widersprüche", icon: "⚖" },
+      { id: "meldungen", label: "Meldungen", icon: "⚑" },
+    ],
+  },
+  {
+    id: "team",
+    label: "Team",
+    icon: "♧",
+    items: [
+      { id: "team", label: "Teamliste", icon: "♧" },
+      { id: "probezeiten", label: "Probezeiten", icon: "◷" },
+      { id: "abwesenheiten", label: "Abwesenheiten", icon: "◷" },
+      { id: "kummerkasten", label: "Kummerkasten", icon: "▣" },
+      { id: "verwarnungen", label: "Verwarnungen", icon: "⚑" },
+    ],
+  },
+  {
+    id: "bewerbungen",
+    label: "Bewerbungen",
+    icon: "♙",
+    items: [
+      { id: "ausschreibungen", label: "Ausschreibungen", icon: "♢" },
+      { id: "eingang", label: "Eingang", icon: "▤" },
+    ],
+  },
+  {
+    id: "performance",
+    label: "Performance",
+    icon: "▥",
+    items: [{ id: "performance", label: "Übersicht", icon: "▥" }],
+  },
+];
+const breadcrumbGroup = navGroups.find((group) => group.items.some((item) => item.id === activePage))?.label;
+---
+
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111114" />
+    <link rel="icon" type="image/png" href="/wolf-icon.png" />
+    <title>{title} · Teams</title>
+  </head>
+  <body>
+    <div class="teams-shell">
+      <aside class="teams-sidebar">
+        <a class="teams-brand" href={path}><img class="teams-brand-icon" src="/wolf-icon.png" alt="" /><strong>Teams</strong></a>
+        <nav class="teams-navigation" aria-label="Team-Dashboard">
+          <a class:list={["nav-item", { active: activePage === "dashboard" }]} href={`${path}/dashboard`}><span>⠿</span><span class="nav-label">Dashboard</span></a>
+          <a class="server-select" href={`/dashboard/${guild.id}/teamverwaltung`}>
+            <span class="server-avatar">{guildIcon ? <img src={guildIcon} alt="" /> : guild.name.slice(0, 1)}</span>
+            <strong title={`${guild.name} Team`}>{guild.name} Team</strong><span class="chevron" aria-hidden="true">⌄</span>
+          </a>
+          <div class="nav-divider"></div>
+          {mainNav.map((item) => (
+            <a class:list={["nav-item", { active: activePage === item.id }]} href={item.href} aria-current={activePage === item.id ? "page" : undefined}>
+              <span>{item.icon}</span><span class="nav-label">{item.label}</span>
+              {item.id === "posteingang" && pendingCount > 0 ? <small>{pendingCount}</small> : null}
+            </a>
+          ))}
+          {navGroups.map((group) => {
+            const isOpen = group.items.some((item) => item.id === activePage);
+            return (
+              <details class="nav-group" open={isOpen}>
+                <summary class:list={["nav-item", { "section-open": isOpen }]}>
+                  <span>{group.icon}</span><span class="nav-label">{group.label}</span><span class="chevron" aria-hidden="true">⌄</span>
+                </summary>
+                <div class="nav-subgroup">
+                  {group.items.map((item) => (
+                    <a class:list={["nav-item", "nav-subitem", { active: activePage === item.id }]} href={`${path}/${item.id}`} aria-current={activePage === item.id ? "page" : undefined}>
+                      <span>{item.icon}</span><span class="nav-label">{item.label}</span>
+                      {item.id === "probezeiten" && pendingCount > 0 ? <small>{pendingCount}</small> : null}
+                    </a>
+                  ))}
+                </div>
+              </details>
+            );
+          })}
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="legal-links">
+            <a href="/impressum">⚒ <span>Impressum ↗</span></a>
+            <a href="/datenschutz">⛨ <span>Datenschutzerklärung ↗</span></a>
+            <a href="/nutzungsbedingungen">▧ <span>Nutzungsbedingungen</span></a>
+            <a href="https://discord.com" target="_blank" rel="noreferrer">☁ <span>Support-Discord ↗</span></a>
+          </div>
+          <a class="account-row" href="/dashboard/einstellungen">
+            <img src={userAvatar} alt="" /><strong>{user.username}</strong><span>♧</span>
+          </a>
+        </div>
+      </aside>
+      <main class="teams-main">
+        <header class="teams-topbar">
+          <div><span class="topbar-icon" aria-hidden="true">▣</span><strong>{activePage === "probezeiten" ? "Team-Dashboard" : title}</strong></div>
+          <a class="topbar-server" href={`/dashboard/${guild.id}/teamverwaltung`}>
+            <span class="topbar-server-avatar">{guildIcon ? <img src={guildIcon} alt="" /> : guild.name.slice(0, 1)}</span>
+            <span><strong>{guild.name}</strong><small>Server-Team</small></span>
+          </a>
+        </header>
+        <section class="teams-content">
+          <div class="teams-breadcrumb">
+            <a href={path}>⌂ Start</a>
+            {breadcrumbGroup ? <><span>/</span><span>{breadcrumbGroup}</span></> : null}
+            {activePage !== "start" ? <><span>/</span><strong>{title}</strong></> : null}
+          </div>
+          <slot />
+        </section>
+      </main>
+    </div>
+  </body>
+</html>
+
+<style>
+  :global(*) { box-sizing: border-box; }
+  :global(html) { min-width: 320px; min-height: 100%; color-scheme: dark; background: #111114; color: #e4e3e8; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  :global(body) { min-height: 100vh; margin: 0; }
+  a { color: inherit; text-decoration: none; }
+  .teams-shell { min-height: 100vh; }
+  .teams-sidebar { position: fixed; inset: 10px auto 10px 12px; z-index: 3; display: flex; width: 184px; flex-direction: column; overflow: hidden; border: 1px solid #292a31; border-radius: 9px; background: #121216; }
+  .teams-brand { display: flex; height: 52px; flex: 0 0 52px; align-items: center; justify-content: center; gap: 7px; border-bottom: 1px solid #292a31; font-size: 20px; letter-spacing: -.03em; }
+  .teams-brand-icon { width: 21px; height: 21px; border-radius: 5px; object-fit: cover; }
+  .teams-navigation { display: grid; min-width: 0; align-content: start; gap: 3px; padding: 14px 10px; }
+  .nav-item { display: flex; width: 100%; min-width: 0; min-height: 32px; align-items: center; gap: 9px; padding: 0 10px; border-radius: 6px; color: #9a9ca8; font-size: 11px; font-weight: 570; }
+  .nav-item > span:first-child { width: 13px; flex: 0 0 13px; color: #717583; text-align: center; }
+  .nav-item.active { color: #8171f6; background: #22212e; }
+  .nav-item.active > span:first-child { color: #7669ef; }
+  .nav-item small { margin-left: auto; padding: 2px 5px; border-radius: 8px; color: #bab5ff; background: #373253; font-size: 8px; }
+  .nav-label { overflow: hidden; min-width: 0; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+  .server-select { display: flex; min-width: 0; min-height: 38px; align-items: center; gap: 8px; margin: 5px 0 9px; padding: 0 8px; color: #e0dfe5; font-size: 11px; }
+  .server-select strong { overflow: hidden; min-width: 0; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+  .server-select .chevron { flex: 0 0 auto; margin-left: 0; padding-left: 3px; }
+  .server-avatar { display: grid; width: 18px; height: 18px; flex: 0 0 18px; place-items: center; overflow: hidden; border-radius: 50%; color: #d7d6dc; background: #292a31; font-size: 9px; }
+  .server-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .chevron { display: inline-flex; width: 14px; flex: 0 0 14px; align-items: center; justify-content: center; margin-left: auto; color: #858794; font-size: 12px; transition: transform .18s ease; }
+  .nav-divider { height: 1px; margin: 2px 4px 5px; background: #25262d; }
+  .nav-group > summary { cursor: pointer; list-style: none; }
+  .nav-group[open] > summary:not(.active) { color: #c2c0cd; }
+  .nav-group[open] > summary .chevron { transform: rotate(180deg); }
+  .nav-group > summary::-webkit-details-marker { display: none; }
+  .nav-subgroup { display: grid; gap: 3px; padding: 2px 0 2px 8px; }
+  .nav-subitem { min-height: 31px; }
+  .sidebar-bottom { display: grid; gap: 10px; margin-top: auto; }
+  .legal-links { display: grid; gap: 5px; padding: 8px 17px 12px; }
+  .legal-links a { display: flex; align-items: center; gap: 8px; color: #989aa5; font-size: 10px; }
+  .legal-links a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .account-row { display: flex; min-height: 53px; align-items: center; gap: 8px; padding: 0 17px; border-top: 1px solid #292a31; color: #d9d8df; font-size: 9px; }
+  .account-row img { width: 18px; height: 18px; border-radius: 50%; }
+  .account-row strong { overflow: hidden; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+  .account-row > span { display: grid; width: 23px; height: 23px; place-items: center; border: 1px solid #30313a; border-radius: 6px; color: #9b9ba5; }
+  .teams-main { min-height: 100vh; margin-left: 208px; }
+  .teams-topbar { position: sticky; top: 0; z-index: 2; display: flex; height: 50px; align-items: center; justify-content: space-between; padding: 0 17px; border-bottom: 1px solid #292a31; background: #111114ed; backdrop-filter: blur(12px); }
+  .teams-topbar > div { display: flex; align-items: center; gap: 10px; color: #d7d6dc; font-size: 13px; }
+  .topbar-icon { color: #a0a1a9; font-size: 12px; }
+  .teams-content { width: min(100%, 1380px); margin: 0 auto; padding: 17px 22px 40px; }
+  .teams-breadcrumb { display: flex; align-items: center; gap: 10px; margin: 1px 0 20px; color: #9a9ca8; font-size: 11px; }
+  .teams-breadcrumb a { display: flex; align-items: center; gap: 6px; }
+  .teams-breadcrumb strong { color: #8372f5; font-weight: 600; }
+  @media (max-width: 740px) { .teams-sidebar { position: static; width: auto; min-height: 0; margin: 7px; } .teams-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); } .teams-navigation .server-select, .nav-divider, .nav-group, .sidebar-bottom { grid-column: 1 / -1; } .teams-sidebar .legal-links { display: none; } .teams-main { margin-left: 0; } .teams-topbar { position: static; } .teams-content { padding: 12px; } }
+</style>

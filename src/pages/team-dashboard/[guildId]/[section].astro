@@ -1,0 +1,470 @@
+---
+import TeamDashboardLayout from "../../../components/TeamDashboardLayout.astro";
+import TeamSectionPreview from "../../../components/TeamSectionPreview.astro";
+import {
+  fetchBotGuildMember,
+  fetchBotRoles,
+  hasManageGuildPermission,
+  readDashboardSession,
+} from "../../../lib/server/auth.mjs";
+import {
+  getBotGuilds,
+  getGuildTeamConfig,
+  getGuildTeamFeatures,
+  getTeamProbations,
+  getTeamPositions,
+} from "../../../lib/server/db.mjs";
+import { defaultTeamFeatures } from "../../../lib/team-features.mjs";
+
+export const prerender = false;
+
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId, section } = Astro.params;
+if (!/^\d{17,20}$/.test(guildId || "")) return new Response("Ungültiger Server.", { status: 404 });
+if (section === "bewerbungen") return Astro.redirect(`/team-dashboard/${guildId}/ausschreibungen`, 302);
+
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+const botGuild = manageableGuild || (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const [teamConfig, member] = await Promise.all([
+  getGuildTeamConfig(guildId),
+  fetchBotGuildMember(guildId, session.user.id),
+]);
+const isAdmin = Boolean(manageableGuild && hasManageGuildPermission(manageableGuild));
+const isLead = Boolean(member?.roles.some((roleId) => teamConfig.leadRoleIds.includes(roleId)));
+const isTeamMember = Boolean(member && (
+  isAdmin ||
+  isLead ||
+  member.roles.some((roleId) => teamConfig.rankRoleIds.includes(roleId))
+));
+if (!isTeamMember) return new Response("Du hast keinen Zugriff auf das Team-Dashboard.", { status: 403 });
+
+const features = { ...defaultTeamFeatures, ...(await getGuildTeamFeatures(guildId)) };
+if (!features.team_profile && !isAdmin) return new Response("Das Team-Dashboard ist derzeit deaktiviert.", { status: 403 });
+if (section === "probezeiten" && !features.probation) {
+  return new Response("Das Probezeit-Modul ist derzeit deaktiviert.", { status: 409 });
+}
+
+const guild = {
+  id: manageableGuild?.id || botGuild.guild_id,
+  name: botGuild.name,
+  icon: botGuild.icon,
+};
+const roles = await fetchBotRoles(guildId);
+const canLead = isAdmin || isLead;
+const assignedPositions = section === "eingang" && !canLead
+  ? await getTeamPositions(guildId)
+  : [];
+const canReviewApplications = canLead || assignedPositions.some((position) =>
+  JSON.parse(position.editor_json || "{}").settings?.assignedMemberIds?.includes(session.user.id),
+);
+const probationRows = section === "probezeiten"
+  ? await getTeamProbations(guildId, canLead ? null : session.user.id)
+  : [];
+const today = new Date().toISOString().slice(0, 10);
+const pendingCount = probationRows.filter((row) =>
+  row.status === "decision_pending" || (row.status === "active" && row.end_date < today),
+).length;
+const pageTitles = {
+  dashboard: "Dashboard",
+  meins: "Meins",
+  posteingang: "Posteingang",
+  kalender: "Kalender",
+  dokumente: "Dokumente",
+  team: "Teamliste",
+  ausschreibungen: "Ausschreibungen",
+  eingang: "Eingang",
+  performance: "Performance",
+  probezeiten: "Probezeiten",
+  nutzerliste: "Nutzerliste",
+  faelle: "Fälle",
+  widersprueche: "Widersprüche",
+  meldungen: "Meldungen",
+  abwesenheiten: "Abwesenheiten",
+  kummerkasten: "Kummerkasten",
+  verwarnungen: "Verwarnungen",
+};
+const title = pageTitles[section] || "Team";
+---
+
+<TeamDashboardLayout
+  user={session.user}
+  guild={guild}
+  activePage={section}
+  title={title}
+  pendingCount={pendingCount}
+>
+  {section === "probezeiten" ? (
+    <main class="probation-page" data-probation-page data-api={`/api/dashboard/${guildId}/team`} data-can-manage={String(canLead)} data-user-id={session.user.id}>
+      <header class="probation-heading">
+        <div>
+          <p class="probation-eyebrow">{guild.name} · TEAMVERWALTUNG</p>
+          <h1>Probezeiten</h1>
+          <p>Behalte laufende Probephasen, Fristen und anstehende Entscheidungen im Blick.</p>
+        </div>
+        {canLead ? <button class="primary-button start-button" type="button" data-open-probation>＋ Probezeit starten</button> : null}
+      </header>
+
+      <div class="probation-summary">
+        <article class="summary-card mine-card">
+          <div class="summary-card-heading"><span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 21a7 7 0 0 1 14 0"></path></svg></span><span>Meine Probezeiten</span></div>
+          <strong data-count="mine">0</strong><small>Aktive Probephasen für dich</small>
+        </article>
+        <article class="summary-card pending-card">
+          <div class="summary-card-heading"><span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M6 21h12M7 6h10M7 6l-4 7h8L7 6Zm10 0-4 7h8l-4-7Z"></path></svg></span><span>Entscheidung offen</span></div>
+          <strong data-count="pending">0</strong><small>Abgelaufen und zu prüfen</small>
+        </article>
+        <article class="summary-card soon-card">
+          <div class="summary-card-heading"><span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span><span>Endet bald</span></div>
+          <strong data-count="soon">0</strong><small>Endet innerhalb von 7 Tagen</small>
+        </article>
+        <article class="summary-card all-card">
+          <div class="summary-card-heading"><span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="10" cy="7" r="4"></circle><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path></svg></span><span>Alle laufenden</span></div>
+          <strong data-count="all">0</strong><small>Aktive Probezeiten insgesamt</small>
+        </article>
+      </div>
+
+      {canLead ? (
+        <dialog class="probation-dialog" data-probation-dialog aria-labelledby="probation-dialog-title">
+          <div class="dialog-heading">
+            <div><p class="probation-eyebrow">TEAMVERWALTUNG</p><h2 id="probation-dialog-title">Probezeit starten</h2></div>
+            <button class="dialog-close" type="button" data-close-probation aria-label="Dialog schließen">×</button>
+          </div>
+          <form data-start-probation>
+            <label for="probation-member">Teammitglied</label>
+            <select id="probation-member" name="userId" required><option value="">Mitglied auswählen …</option></select>
+            <label for="probation-end">Enddatum</label>
+            <input id="probation-end" name="endDate" type="date" required />
+            <label for="probation-note">Notiz (optional)</label>
+            <textarea id="probation-note" name="note" maxlength="1000"></textarea>
+            <div class="dialog-actions"><button type="button" class="secondary-button" data-close-probation>Abbrechen</button><button type="submit" class="primary-button">Probezeit anlegen</button></div>
+            <p data-start-status role="status"></p>
+          </form>
+        </dialog>
+      ) : null}
+
+      <div class="probation-toolbar">
+        <label class="search-field"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 4 4"></path></svg><input type="search" data-probation-search placeholder="Mitglied oder Discord-ID suchen" /></label>
+        <label class="sort-field"><span>Sortieren nach</span><select data-probation-sort><option value="end">Enddatum (aufsteigend)</option><option value="start">Startdatum</option><option value="name">Name</option></select></label>
+      </div>
+
+      <div class="probation-list" data-probation-list>
+        <p class="empty-message">Probezeiten werden geladen …</p>
+      </div>
+    </main>
+  ) : (
+    <TeamSectionPreview
+      guild={guild}
+      user={session.user}
+      section={section}
+      title={title}
+      canLead={canLead}
+      canReviewApplications={canReviewApplications}
+      isAdmin={isAdmin}
+      roles={roles}
+      featureEnabled={section === "ausschreibungen" || section === "eingang" ? features.applications : true}
+    />
+  )}
+</TeamDashboardLayout>
+
+{section === "probezeiten" ? (
+  <script define:vars={{ roleNames: Object.fromEntries(roles.map((role) => [role.id, role.name])) }}>
+    const root = document.querySelector("[data-probation-page]");
+    if (root) {
+      const api = root.dataset.api;
+      const canManage = root.dataset.canManage === "true";
+      const currentUserId = root.dataset.userId;
+      const list = root.querySelector("[data-probation-list]");
+      const search = root.querySelector("[data-probation-search]");
+      const sort = root.querySelector("[data-probation-sort]");
+      const dialog = root.querySelector("[data-probation-dialog]");
+      let records = [];
+      let availableMembers = [];
+      const make = (tag, className, text) => {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text) node.textContent = text;
+        return node;
+      };
+      const makeEmptyIcon = () => {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 48 48");
+        svg.setAttribute("aria-hidden", "true");
+        const circle = document.createElementNS(svg.namespaceURI, "circle");
+        circle.setAttribute("cx", "24");
+        circle.setAttribute("cy", "24");
+        circle.setAttribute("r", "17");
+        const hands = document.createElementNS(svg.namespaceURI, "path");
+        hands.setAttribute("d", "M24 14v11l7 4");
+        svg.append(circle, hands);
+        return svg;
+      };
+      const send = async (payload) => {
+        const response = await fetch(api, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!response.ok) throw new Error(await response.text());
+        return response.json();
+      };
+      const daysUntil = (date) => {
+        const end = new Date(`${date}T00:00:00`);
+        const now = new Date();
+        now.setHours(0, 0, 0, 0);
+        return Math.ceil((end.getTime() - now.getTime()) / 86_400_000);
+      };
+      const updateCounters = () => {
+        const active = records.filter((row) => ["active", "decision_pending"].includes(row.effectiveStatus));
+        root.querySelector('[data-count="mine"]').textContent = String(active.filter((row) => row.user_id === currentUserId).length);
+        root.querySelector('[data-count="pending"]').textContent = String(active.filter((row) => row.effectiveStatus === "decision_pending").length);
+        root.querySelector('[data-count="soon"]').textContent = String(active.filter((row) => row.effectiveStatus === "active" && daysUntil(row.end_date) <= 7 && daysUntil(row.end_date) >= 0).length);
+        root.querySelector('[data-count="all"]').textContent = String(active.length);
+      };
+      const render = () => {
+        const query = search.value.trim().toLowerCase();
+        const visible = records
+          .filter((row) => ["active", "decision_pending"].includes(row.effectiveStatus))
+          .filter((row) => !query || row.username.toLowerCase().includes(query) || row.user_id.includes(query))
+          .sort((left, right) => {
+            if (sort.value === "name") return left.username.localeCompare(right.username);
+            const leftDate = sort.value === "start" ? left.start_date : left.end_date;
+            const rightDate = sort.value === "start" ? right.start_date : right.end_date;
+            return leftDate.localeCompare(rightDate);
+          });
+        list.replaceChildren();
+        if (!visible.length) {
+          if (query) {
+            list.append(make("p", "empty-message", "Keine passenden Probezeiten gefunden. Passe deine Suche an."));
+            return;
+          }
+          const empty = make("section", "empty-state");
+          empty.append(makeEmptyIcon());
+          empty.append(make("h2", "", records.length ? "Keine laufenden Probezeiten" : "Noch keine Probezeiten"));
+          empty.append(make(
+            "p",
+            "",
+            canManage
+              ? "Starte eine Probezeit für ein Teammitglied. Der Bot behält Fristen und anstehende Entscheidungen für dich im Blick."
+              : "Aktuell ist für dich keine laufende Probezeit hinterlegt.",
+          ));
+          if (canManage) {
+            const start = make("button", "primary-button", "＋ Erste Probezeit starten");
+            start.type = "button";
+            start.addEventListener("click", () => dialog?.showModal());
+            empty.append(start);
+          }
+          list.append(empty);
+          return;
+        }
+        visible.forEach((row) => {
+          const card = make("article", `probation-row${row.effectiveStatus === "decision_pending" ? " decision-row" : daysUntil(row.end_date) <= 7 ? " ending-row" : ""}`);
+          const identity = make("div", "probation-identity");
+          const avatar = make("img", "probation-avatar");
+          avatar.alt = "";
+          avatar.src = row.avatar
+            ? `https://cdn.discordapp.com/avatars/${row.user_id}/${row.avatar}.png?size=64`
+            : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(row.user_id) >> 22n) % 6}.png`;
+          const nameBlock = make("div", "probation-name");
+          nameBlock.append(make("strong", "", row.username));
+          nameBlock.append(make("small", "", row.user_id));
+          const statusClass = row.effectiveStatus === "decision_pending" ? "status-pending" : daysUntil(row.end_date) <= 7 ? "status-ending" : "status-active";
+          const statusText = row.effectiveStatus === "decision_pending" ? "Entscheidung offen" : daysUntil(row.end_date) <= 7 ? "Endet bald" : "Läuft";
+          const badge = make("span", `probation-status ${statusClass}`, statusText);
+          identity.append(avatar, nameBlock, badge);
+          const detail = make("div", "probation-details");
+          const dateText = `${new Date(`${row.start_date}T00:00:00`).toLocaleDateString("de-DE")} – ${new Date(`${row.end_date}T00:00:00`).toLocaleDateString("de-DE")}`;
+          const remaining = daysUntil(row.end_date);
+          const remainingText = remaining >= 0 ? ` · noch ${remaining} Tage` : ` · ${Math.abs(remaining)} Tage überfällig`;
+          detail.append(make("strong", "", dateText + remainingText));
+          const rankIds = row.roles.filter((roleId) => roleNames[roleId]);
+          detail.append(make("small", "", `Rang: ${rankIds.length ? rankIds.map((id) => roleNames[id]).join(", ") : "Noch keiner zugewiesen"} · Gestartet von ${row.created_by}`));
+          if (row.decision_note) detail.append(make("small", "probation-note", row.decision_note));
+          const actions = make("div", "probation-actions");
+          if (canManage) {
+            for (const [status, label] of [["passed", "Bestanden"], ["extend", "Verlängern"], ["removed", "Beenden"]]) {
+              const button = make("button", `action-button${status === "removed" ? " danger" : ""}`, label);
+              button.type = "button";
+              button.title = label;
+              button.setAttribute("aria-label", label);
+              button.addEventListener("click", async () => {
+                try {
+                  if (status === "extend") {
+                    const defaultDate = new Date(`${row.end_date}T00:00:00`);
+                    defaultDate.setDate(defaultDate.getDate() + 14);
+                    const newEndDate = window.prompt("Neues Enddatum (JJJJ-MM-TT):", defaultDate.toISOString().slice(0, 10));
+                    if (!newEndDate) return;
+                    const note = window.prompt("Notiz zur Verlängerung (optional):", "") || "";
+                    await send({ action: "probation_extend", probationId: row.probation_id, endDate: newEndDate, note });
+                  } else {
+                    if (status === "removed" && !window.confirm(`Probezeit für ${row.username} beenden?`)) return;
+                    const note = window.prompt("Optionale Rückmeldung:", "") || "";
+                    await send({ action: "probation_decision", probationId: row.probation_id, status, note });
+                  }
+                  await load();
+                } catch (error) {
+                  window.alert(error instanceof Error ? error.message : "Probezeit konnte nicht aktualisiert werden.");
+                }
+              });
+              actions.append(button);
+            }
+          }
+          card.append(identity, detail);
+          if (canManage) card.append(actions);
+          list.append(card);
+        });
+      };
+      const load = async () => {
+        const response = await fetch(api);
+        if (!response.ok) throw new Error(await response.text());
+        const data = await response.json();
+        records = data.probations || [];
+        availableMembers = data.availableMembers || [];
+        updateCounters();
+        render();
+        const memberSelect = root.querySelector("#probation-member");
+        if (memberSelect) {
+          memberSelect.replaceChildren(new Option("Mitglied auswählen …", ""));
+          availableMembers.forEach((member) => memberSelect.append(new Option(member.username, member.userId)));
+        }
+      };
+      search.addEventListener("input", render);
+      sort.addEventListener("change", render);
+      root.querySelector("[data-open-probation]")?.addEventListener("click", () => dialog?.showModal());
+      root.querySelectorAll("[data-close-probation]").forEach((button) => {
+        button.addEventListener("click", () => dialog?.close());
+      });
+      dialog?.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+      root.querySelector("[data-start-probation]")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const values = new FormData(form);
+        const status = root.querySelector("[data-start-status]");
+        try {
+          await send({
+            action: "probation_start",
+            userId: values.get("userId"),
+            endDate: values.get("endDate"),
+            note: values.get("note"),
+          });
+          status.textContent = "Probezeit angelegt.";
+          form.reset();
+          dialog?.close();
+          await load();
+        } catch (error) {
+          status.textContent = error instanceof Error ? error.message : "Probezeit konnte nicht angelegt werden.";
+        }
+      });
+      void load().catch((error) => {
+        list.replaceChildren(make("p", "empty-message", error instanceof Error ? error.message : "Probezeiten konnten nicht geladen werden."));
+      });
+    }
+  </script>
+) : null}
+
+<style>
+  .probation-page { display: grid; gap: 22px; }
+  .probation-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+  .probation-heading h1 { margin: 0; color: #f0eff5; font-size: clamp(28px, 3vw, 36px); letter-spacing: -.04em; }
+  .probation-heading > div > p:last-child { margin: 8px 0 0; color: #a1a1aa; font-size: 14px; line-height: 1.6; }
+  .probation-eyebrow { margin: 0 0 8px; color: #a99af7; font-size: 10px; font-weight: 700; letter-spacing: .13em; }
+  .probation-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .summary-card { position: relative; display: grid; min-width: 0; min-height: 154px; align-content: space-between; gap: 14px; padding: 18px; overflow: hidden; border: 1px solid #ffffff12; border-radius: 12px; background: linear-gradient(145deg, #171922, #13151c); box-shadow: 0 8px 24px #00000018; }
+  .summary-card::after { position: absolute; top: -34px; right: -24px; width: 96px; height: 96px; border: 1px solid currentColor; border-radius: 50%; opacity: .08; content: ""; pointer-events: none; }
+  .summary-card-heading { display: flex; align-items: center; gap: 11px; color: #c3c4ce; font-size: 13px; font-weight: 600; }
+  .summary-icon { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border: 1px solid currentColor; border-radius: 10px; background: #ffffff08; }
+  .summary-icon svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+  .summary-card strong { color: #f4f3f7; font-size: 30px; font-weight: 720; line-height: 1; }
+  .summary-card > small { color: #a1a1aa; font-size: 11px; }
+  .mine-card { color: #a99af7; }
+  .pending-card { color: #f17e8b; }
+  .soon-card { color: #e8b85e; }
+  .all-card { color: #72b8ef; }
+  .probation-toolbar { display: flex; flex-wrap: wrap; gap: 12px; }
+  .search-field, .sort-field { display: flex; min-height: 42px; align-items: center; gap: 10px; padding: 0 13px; border: 1px solid #ffffff17; border-radius: 8px; color: #a1a1aa; background: #13161f; }
+  .search-field { width: min(360px, 100%); }
+  .search-field svg { width: 17px; height: 17px; flex: 0 0 17px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.8; }
+  .sort-field { width: min(330px, 100%); }
+  .sort-field > span { flex: 0 0 auto; color: #a1a1aa; font-size: 12px; }
+  .search-field input, .sort-field select { min-width: 0; width: 100%; border: 0; outline: 0; color: #e4e4eb; background: transparent; font: inherit; font-size: 12px; }
+  .sort-field select option { color: #e4e4eb; background: #13161f; }
+  .search-field input::placeholder { color: #9ca3af; opacity: 1; }
+  .search-field:focus-within, .sort-field:focus-within { border-color: #8171f6; box-shadow: 0 0 0 3px #8171f622; }
+  .primary-button, .secondary-button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; padding: 0 14px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; transition: background .16s ease, border-color .16s ease, transform .16s ease; }
+  .primary-button { border-color: #7b6de8; color: #fff; background: linear-gradient(135deg, #6c5ce7, #5144bb); box-shadow: 0 5px 16px #5144bb33; }
+  .primary-button:hover { transform: translateY(-1px); background: linear-gradient(135deg, #7a6bf0, #5d50cb); }
+  .primary-button:focus-visible, .secondary-button:focus-visible, .action-button:focus-visible, .dialog-close:focus-visible { outline: 2px solid #c3b9ff; outline-offset: 3px; }
+  .start-button { min-height: 44px; flex: 0 0 auto; }
+  .probation-dialog { width: min(480px, calc(100vw - 28px)); max-height: min(90vh, 760px); padding: 24px; border: 1px solid #343141; border-radius: 14px; color: #e7e6ea; background: #15161e; box-shadow: 0 24px 80px #0009; }
+  .probation-dialog::backdrop { background: #07080bb8; backdrop-filter: blur(5px); }
+  .dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  .dialog-heading h2 { margin: 0; font-size: 22px; letter-spacing: -.03em; }
+  .dialog-close { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid #ffffff1a; border-radius: 8px; color: #b7b7c2; background: #ffffff08; font-size: 22px; cursor: pointer; }
+  .probation-dialog form { display: grid; gap: 9px; }
+  .probation-dialog label { margin-top: 5px; color: #c4c4ce; font-size: 12px; font-weight: 550; }
+  .probation-dialog input, .probation-dialog select, .probation-dialog textarea { width: 100%; min-height: 42px; padding: 10px 12px; border: 1px solid #ffffff1a; border-radius: 8px; color: #ededf2; background: #0f1117; font: inherit; font-size: 13px; }
+  .probation-dialog textarea { min-height: 86px; resize: vertical; }
+  .probation-dialog input:focus, .probation-dialog select:focus, .probation-dialog textarea:focus { outline: 2px solid #8171f6; outline-offset: 1px; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 9px; }
+  .secondary-button { border-color: #ffffff1a; color: #d0d0d8; background: #ffffff08; }
+  .secondary-button:hover { background: #ffffff12; }
+  .probation-dialog [role="status"] { min-height: 18px; margin: 0; color: #a5d7b6; font-size: 12px; }
+  .probation-list { display: grid; gap: 10px; }
+  :global(.probation-row) { display: grid; grid-template-columns: minmax(210px, 1.05fr) minmax(240px, 2fr) auto; min-height: 112px; align-items: center; gap: 18px; padding: 16px; border: 1px solid #ffffff14; border-radius: 11px; background: #13161f; }
+  :global(.probation-row.ending-row) { border-color: #8a682e88; background: linear-gradient(110deg, #211d15, #14161d); }
+  :global(.probation-row.decision-row) { border-color: #8b3c4788; background: linear-gradient(110deg, #24171b, #15151c); }
+  :global(.probation-identity) { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 4px 11px; }
+  :global(.probation-avatar) { width: 38px; height: 38px; grid-row: span 2; border-radius: 50%; object-fit: cover; background: #252630; }
+  :global(.probation-name) { display: grid; min-width: 0; gap: 3px; }
+  :global(.probation-name strong) { overflow: hidden; color: #ededf2; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.probation-name small), :global(.probation-details small) { color: #a1a1aa; font-size: 11px; }
+  :global(.probation-status) { grid-column: 2; justify-self: start; position: relative; padding: 4px 8px 4px 17px; border: 1px solid transparent; border-radius: 999px; font-size: 10px; font-weight: 600; }
+  :global(.probation-status::before) { position: absolute; top: 50%; left: 7px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; content: ""; transform: translateY(-50%); }
+  :global(.status-active) { border-color: #4a679b77; color: #a8c4f4; background: #202b40; }
+  :global(.status-ending) { border-color: #80632c77; color: #edc36d; background: #352a18; }
+  :global(.status-pending) { border-color: #8b3f4a77; color: #ff9ca5; background: #3a2026; }
+  :global(.probation-details) { display: grid; gap: 7px; min-width: 0; }
+  :global(.probation-details strong) { color: #e3e3ea; font-size: 12px; }
+  :global(.probation-details small) { overflow-wrap: anywhere; line-height: 1.45; }
+  :global(.probation-details .probation-note) { color: #c0bdca; }
+  :global(.probation-actions) { display: flex; align-items: center; gap: 7px; }
+  :global(.action-button) { min-height: 34px; padding: 0 10px; border: 1px solid #49445f; border-radius: 7px; color: #d1caff; background: #211f2d; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+  :global(.action-button:hover) { border-color: #786ce0; background: #2a273a; }
+  :global(.action-button.danger) { border-color: #74434a; color: #ffa1a8; background: #2b1c20; }
+  :global(.action-button.danger:hover) { border-color: #a65460; background: #3a2026; }
+  :global(.empty-message) { padding: 20px; color: #b4b5c0; font-size: 13px; text-align: center; }
+  :global(.empty-state) { display: grid; min-height: 280px; justify-items: center; align-content: center; padding: 32px; border: 1px dashed #ffffff24; border-radius: 12px; background: linear-gradient(145deg, #141720, #12141a); text-align: center; }
+  :global(.empty-state > svg) { width: 52px; height: 52px; margin-bottom: 15px; padding: 11px; border: 1px solid #8171f644; border-radius: 15px; color: #a99af7; background: #8171f615; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+  :global(.empty-state h2) { margin: 0; color: #e8e7ef; font-size: 18px; letter-spacing: -.02em; }
+  :global(.empty-state p) { max-width: 470px; margin: 8px 0 18px; color: #a1a1aa; font-size: 13px; line-height: 1.65; }
+  :global(.empty-state .primary-button) { min-height: 40px; padding: 0 14px; border: 1px solid #7b6de8; border-radius: 8px; color: #fff; background: linear-gradient(135deg, #6c5ce7, #5144bb); box-shadow: 0 5px 16px #5144bb33; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+  :global(.empty-state .primary-button:hover) { background: linear-gradient(135deg, #7a6bf0, #5d50cb); }
+  @media (max-width: 900px) {
+    .probation-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    :global(.probation-row) { grid-template-columns: minmax(0, 1fr) auto; }
+    :global(.probation-details) { grid-column: 1 / -1; grid-row: 2; }
+    :global(.probation-actions) { grid-column: 2; grid-row: 1; }
+  }
+  @media (max-width: 580px) {
+    .probation-page { gap: 16px; }
+    .probation-heading { align-items: flex-start; flex-direction: column; }
+    .probation-heading > div > p:last-child { font-size: 13px; }
+    .start-button { align-self: stretch; }
+    .probation-toolbar { flex-direction: column; }
+    .search-field, .sort-field { width: 100%; }
+    :global(.probation-row) { grid-template-columns: minmax(0, 1fr); }
+    :global(.probation-actions) { grid-column: 1; grid-row: auto; flex-wrap: wrap; }
+    :global(.probation-details) { grid-column: 1; grid-row: auto; }
+    :global(.action-button) { flex: 1 1 auto; }
+  }
+  @media (max-width: 390px) {
+    .probation-summary { grid-template-columns: minmax(0, 1fr); }
+    .summary-card { min-height: 132px; }
+    .probation-dialog { padding: 18px; }
+    .dialog-actions { flex-direction: column-reverse; }
+    .dialog-actions button { width: 100%; }
+  }
+</style>

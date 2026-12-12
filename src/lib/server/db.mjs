@@ -77,6 +77,7 @@ if (useMysql) {
       leave_message TEXT NOT NULL DEFAULT '😢 {user} hat den Server verlassen.',
       log_channel_id TEXT,
       report_channel_id TEXT,
+      ticket_transcript_channel_id TEXT,
       moderation_roles_json TEXT NOT NULL DEFAULT '{}',
       moderation_settings_json TEXT NOT NULL DEFAULT '{}',
       modules_json TEXT NOT NULL DEFAULT '{}',
@@ -102,6 +103,110 @@ if (useMysql) {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS guild_ticket_panels_guild_idx ON guild_ticket_panels (guild_id);
+
+    CREATE TABLE IF NOT EXISTS guild_team_config (
+      guild_id TEXT PRIMARY KEY,
+      lead_role_ids_json TEXT NOT NULL DEFAULT '[]',
+      rank_role_ids_json TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS guild_team_features (
+      guild_id TEXT NOT NULL,
+      feature_key TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (guild_id, feature_key)
+    );
+    CREATE TABLE IF NOT EXISTS team_member_status (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      note TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (guild_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS team_absence_requests (
+      request_id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by TEXT,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS team_absence_requests_guild_status_start_idx
+      ON team_absence_requests (guild_id, status, start_date);
+    CREATE INDEX IF NOT EXISTS team_absence_requests_guild_user_idx
+      ON team_absence_requests (guild_id, user_id, status);
+    CREATE TABLE IF NOT EXISTS team_positions (
+      position_id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      rank_role_id TEXT,
+      is_open INTEGER NOT NULL DEFAULT 1,
+      is_internal INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      editor_json TEXT NOT NULL DEFAULT '{}',
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS team_positions_guild_open_idx
+      ON team_positions (guild_id, is_open, created_at);
+    CREATE TABLE IF NOT EXISTS team_applications (
+      application_id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      position_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewer_id TEXT,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (guild_id, position_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS team_applications_guild_status_idx
+      ON team_applications (guild_id, status, created_at);
+    CREATE TABLE IF NOT EXISTS team_probations (
+      probation_id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      decision_note TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL,
+      reviewed_by TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS team_probations_guild_status_end_idx
+      ON team_probations (guild_id, status, end_date);
+    CREATE TABLE IF NOT EXISTS team_ticket_assignments (
+      guild_id TEXT NOT NULL,
+      ticket_channel_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      assigned_by TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (guild_id, ticket_channel_id)
+    );
+    CREATE TABLE IF NOT EXISTS moderation_activity (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      moderator_id TEXT NOT NULL,
+      target_id TEXT,
+      action TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS moderation_activity_guild_time_idx
+      ON moderation_activity (guild_id, created_at DESC);
 
     CREATE TABLE IF NOT EXISTS dashboard_sessions (
       session_hash TEXT PRIMARY KEY,
@@ -218,6 +323,18 @@ if (useMysql) {
       ON user_notifications (user_id, read_at, id DESC);
   `);
 
+  const teamPositionColumns = new Set(
+    sqliteDatabase.prepare("PRAGMA table_info(team_positions)").all().map((column) => column.name),
+  );
+  if (!teamPositionColumns.has("is_internal")) {
+    sqliteDatabase.exec("ALTER TABLE team_positions ADD COLUMN is_internal INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!teamPositionColumns.has("is_active")) {
+    sqliteDatabase.exec("ALTER TABLE team_positions ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1");
+  }
+  if (!teamPositionColumns.has("editor_json")) {
+    sqliteDatabase.exec("ALTER TABLE team_positions ADD COLUMN editor_json TEXT NOT NULL DEFAULT '{}'");
+  }
   const guildSettingsColumns = new Set(
     sqliteDatabase.prepare("PRAGMA table_info(guild_settings)").all().map((column) => column.name),
   );
@@ -226,6 +343,9 @@ if (useMysql) {
   }
   if (!guildSettingsColumns.has("report_channel_id")) {
     sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN report_channel_id TEXT");
+  }
+  if (!guildSettingsColumns.has("ticket_transcript_channel_id")) {
+    sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN ticket_transcript_channel_id TEXT");
   }
   if (!guildSettingsColumns.has("moderation_roles_json")) {
     sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN moderation_roles_json TEXT NOT NULL DEFAULT '{}'");
@@ -266,6 +386,7 @@ if (useMysql) {
       leave_message TEXT NOT NULL,
       log_channel_id VARCHAR(32) NULL,
       report_channel_id VARCHAR(32) NULL,
+      ticket_transcript_channel_id VARCHAR(32) NULL,
       moderation_roles_json LONGTEXT NULL,
       moderation_settings_json LONGTEXT NULL,
       modules_json LONGTEXT NOT NULL,
@@ -299,6 +420,104 @@ if (useMysql) {
       message_id VARCHAR(32) NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       KEY guild_ticket_panels_guild_idx (guild_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_team_config (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      lead_role_ids_json LONGTEXT NOT NULL,
+      rank_role_ids_json LONGTEXT NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_team_features (
+      guild_id VARCHAR(32) NOT NULL,
+      feature_key VARCHAR(40) NOT NULL,
+      enabled TINYINT NOT NULL DEFAULT 0,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (guild_id, feature_key)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS team_member_status (
+      guild_id VARCHAR(32) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      status VARCHAR(16) NOT NULL DEFAULT 'active',
+      note VARCHAR(500) NOT NULL DEFAULT '',
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (guild_id, user_id),
+      KEY team_member_status_guild_idx (guild_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS team_absence_requests (
+      request_id VARCHAR(64) PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      start_date DATE NOT NULL,
+      end_date DATE NOT NULL,
+      reason VARCHAR(255) NOT NULL,
+      status VARCHAR(16) NOT NULL DEFAULT 'pending',
+      reviewed_by VARCHAR(32) NULL,
+      review_note VARCHAR(500) NOT NULL DEFAULT '',
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      KEY team_absence_requests_guild_status_start_idx (guild_id, status, start_date),
+      KEY team_absence_requests_guild_user_idx (guild_id, user_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS team_positions (
+      position_id VARCHAR(64) PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      title VARCHAR(100) NOT NULL,
+      description TEXT NOT NULL,
+      rank_role_id VARCHAR(32) NULL,
+      is_open TINYINT NOT NULL DEFAULT 1,
+      is_internal TINYINT NOT NULL DEFAULT 0,
+      is_active TINYINT NOT NULL DEFAULT 1,
+      editor_json LONGTEXT NOT NULL,
+      created_by VARCHAR(32) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      KEY team_positions_guild_open_idx (guild_id, is_open, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS team_applications (
+      application_id VARCHAR(64) PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      position_id VARCHAR(64) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      message TEXT NOT NULL,
+      status VARCHAR(16) NOT NULL DEFAULT 'pending',
+      reviewer_id VARCHAR(32) NULL,
+      review_note TEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY team_application_unique_user (guild_id, position_id, user_id),
+      KEY team_applications_guild_status_idx (guild_id, status, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS team_probations (
+      probation_id VARCHAR(64) PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      start_date DATE NOT NULL,
+      end_date DATE NOT NULL,
+      status VARCHAR(24) NOT NULL DEFAULT 'active',
+      decision_note TEXT NOT NULL,
+      created_by VARCHAR(32) NOT NULL,
+      reviewed_by VARCHAR(32) NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      KEY team_probations_guild_status_end_idx (guild_id, status, end_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS team_ticket_assignments (
+      guild_id VARCHAR(32) NOT NULL,
+      ticket_channel_id VARCHAR(32) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      assigned_by VARCHAR(32) NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (guild_id, ticket_channel_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS moderation_activity (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      moderator_id VARCHAR(32) NOT NULL,
+      target_id VARCHAR(32) NULL,
+      action VARCHAR(32) NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY moderation_activity_guild_time_idx (guild_id, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS oauth_states (
       state_hash CHAR(64) PRIMARY KEY,
@@ -390,6 +609,38 @@ if (useMysql) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ];
   for (const statement of mysqlTables) await mysqlPool.query(statement);
+  const [teamPositionColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'team_positions'
+      AND column_name = 'is_internal'
+  `);
+  if (Number(teamPositionColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE team_positions ADD COLUMN is_internal TINYINT NOT NULL DEFAULT 0");
+  }
+  const [teamPositionActiveColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'team_positions'
+      AND column_name = 'is_active'
+  `);
+  if (Number(teamPositionActiveColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE team_positions ADD COLUMN is_active TINYINT NOT NULL DEFAULT 1");
+  }
+  const [teamPositionEditorColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'team_positions'
+      AND column_name = 'editor_json'
+  `);
+  if (Number(teamPositionEditorColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE team_positions ADD COLUMN editor_json LONGTEXT NULL");
+    await mysqlPool.query("UPDATE team_positions SET editor_json = '{}' WHERE editor_json IS NULL");
+    await mysqlPool.query("ALTER TABLE team_positions MODIFY editor_json LONGTEXT NOT NULL");
+  }
   const [reportChannelColumns] = await mysqlPool.query(`
     SELECT COUNT(*) AS column_count
     FROM information_schema.columns
@@ -399,6 +650,16 @@ if (useMysql) {
   `);
   if (Number(reportChannelColumns[0].column_count) === 0) {
     await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN report_channel_id VARCHAR(32) NULL");
+  }
+  const [ticketTranscriptChannelColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'guild_settings'
+      AND column_name = 'ticket_transcript_channel_id'
+  `);
+  if (Number(ticketTranscriptChannelColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN ticket_transcript_channel_id VARCHAR(32) NULL");
   }
   const [moderationRoleColumns] = await mysqlPool.query(`
     SELECT COUNT(*) AS column_count
@@ -506,7 +767,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     guild_settings: [
       "guild_id", "welcome_enabled", "welcome_channel_id", "welcome_message",
       "leave_enabled", "leave_channel_id", "leave_message", "log_channel_id",
-      "report_channel_id", "moderation_roles_json", "moderation_settings_json",
+      "report_channel_id", "ticket_transcript_channel_id", "moderation_roles_json", "moderation_settings_json",
       "modules_json", "updated_at",
     ],
     guild_ticket_settings: [
@@ -515,6 +776,32 @@ export async function migrateSqliteToMysql(sourcePath) {
     guild_ticket_panels: [
       "panel_id", "guild_id", "name", "category_id", "support_role_id",
       "panel_channel_id", "message_id", "updated_at",
+    ],
+    guild_team_config: ["guild_id", "lead_role_ids_json", "rank_role_ids_json", "updated_at"],
+    guild_team_features: ["guild_id", "feature_key", "enabled", "updated_at"],
+    team_member_status: ["guild_id", "user_id", "status", "note", "updated_at"],
+    team_absence_requests: [
+      "request_id", "guild_id", "user_id", "start_date", "end_date", "reason",
+      "status", "reviewed_by", "review_note", "created_at", "updated_at",
+    ],
+    team_positions: [
+      "position_id", "guild_id", "title", "description", "rank_role_id", "is_open",
+      "is_internal", "is_active", "editor_json",
+      "created_by", "created_at", "updated_at",
+    ],
+    team_applications: [
+      "application_id", "guild_id", "position_id", "user_id", "message", "status",
+      "reviewer_id", "review_note", "created_at", "updated_at",
+    ],
+    team_probations: [
+      "probation_id", "guild_id", "user_id", "start_date", "end_date", "status",
+      "decision_note", "created_by", "reviewed_by", "created_at", "updated_at",
+    ],
+    team_ticket_assignments: [
+      "guild_id", "ticket_channel_id", "user_id", "assigned_by", "updated_at",
+    ],
+    moderation_activity: [
+      "id", "guild_id", "moderator_id", "target_id", "action", "reason", "created_at",
     ],
     dashboard_sessions: [
       "session_hash", "user_id", "username", "avatar", "guilds_json", "expires_at",
@@ -541,6 +828,15 @@ export async function migrateSqliteToMysql(sourcePath) {
     guild_settings: ["guild_id"],
     guild_ticket_settings: ["guild_id"],
     guild_ticket_panels: ["panel_id"],
+    guild_team_config: ["guild_id"],
+    guild_team_features: ["guild_id", "feature_key"],
+    team_member_status: ["guild_id", "user_id"],
+    team_absence_requests: ["request_id"],
+    team_positions: ["position_id"],
+    team_applications: ["application_id"],
+    team_probations: ["probation_id"],
+    team_ticket_assignments: ["guild_id", "ticket_channel_id"],
+    moderation_activity: ["id"],
     dashboard_sessions: ["session_hash"],
     oauth_states: ["state_hash"],
     bot_guilds: ["guild_id"],
@@ -557,8 +853,12 @@ export async function migrateSqliteToMysql(sourcePath) {
   const legacyDefaults = {
     "guild_settings.log_channel_id": null,
     "guild_settings.report_channel_id": null,
+    "guild_settings.ticket_transcript_channel_id": null,
     "guild_settings.moderation_roles_json": "{}",
     "guild_settings.moderation_settings_json": "{}",
+    "team_positions.is_internal": 0,
+    "team_positions.is_active": 1,
+    "team_positions.editor_json": "{}",
     "dashboard_sessions.oauth_tokens": null,
     "dashboard_sessions.guilds_synced_at": 0,
   };
@@ -572,7 +872,13 @@ export async function migrateSqliteToMysql(sourcePath) {
         .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
         .get(table);
       if (!exists) {
-        if (table === "guild_ticket_settings" || table === "temporary_bans") {
+        if (
+          table === "guild_ticket_settings" ||
+          table === "temporary_bans" ||
+          table.startsWith("guild_team_") ||
+          table.startsWith("team_") ||
+          table === "moderation_activity"
+        ) {
           migrated[table] = 0;
           continue;
         }
@@ -627,9 +933,27 @@ export async function checkDatabaseConnection() {
   await selectOne("SELECT 1");
 }
 
+const transientDatabaseErrorCodes = new Set([
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "PROTOCOL_CONNECTION_LOST",
+]);
+
+async function executeCleanupStatement(sql, now) {
+  try {
+    return await execute(sql, [now]);
+  } catch (error) {
+    if (!transientDatabaseErrorCodes.has(error.code)) throw error;
+    console.warn("[Database] Kurzzeitiger Verbindungsfehler bei der Auth-Datenbereinigung; wiederhole den Versuch.");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return execute(sql, [now]);
+  }
+}
+
 export async function cleanupExpiredAuthData(now = Date.now()) {
-  await execute("DELETE FROM dashboard_sessions WHERE expires_at <= ?", [now]);
-  await execute("DELETE FROM oauth_states WHERE expires_at <= ?", [now]);
+  await executeCleanupStatement("DELETE FROM dashboard_sessions WHERE expires_at <= ?", now);
+  await executeCleanupStatement("DELETE FROM oauth_states WHERE expires_at <= ?", now);
 }
 
 let lastAuthDataCleanup = 0;
@@ -664,6 +988,7 @@ export async function getGuildSettings(guildId) {
       leave_message: "😢 {user} hat den Server verlassen.",
       log_channel_id: null,
       report_channel_id: null,
+      ticket_transcript_channel_id: null,
       moderation_roles: {},
       moderation_settings: { ...defaultModerationSettings },
       modules: {},
@@ -679,6 +1004,7 @@ export async function getGuildSettings(guildId) {
     leave_message: row.leave_message,
     log_channel_id: row.log_channel_id,
     report_channel_id: row.report_channel_id,
+    ticket_transcript_channel_id: row.ticket_transcript_channel_id,
     moderation_roles: JSON.parse(row.moderation_roles_json || "{}"),
     moderation_settings: parseModerationSettings(row.moderation_settings_json),
     modules: JSON.parse(row.modules_json),
@@ -775,6 +1101,404 @@ export async function saveGuildTicketPanel(guildId, panel) {
   ]);
 }
 
+export async function getGuildTeamConfig(guildId) {
+  const row = await selectOne(
+    "SELECT lead_role_ids_json, rank_role_ids_json FROM guild_team_config WHERE guild_id = ?",
+    [guildId],
+  );
+  return {
+    leadRoleIds: JSON.parse(row?.lead_role_ids_json || "[]"),
+    rankRoleIds: JSON.parse(row?.rank_role_ids_json || "[]"),
+  };
+}
+
+export async function saveGuildTeamConfig(guildId, leadRoleIds, rankRoleIds) {
+  const values = [guildId, JSON.stringify(leadRoleIds), JSON.stringify(rankRoleIds)];
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_team_config (guild_id, lead_role_ids_json, rank_role_ids_json)
+      VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        lead_role_ids_json = VALUES(lead_role_ids_json),
+        rank_role_ids_json = VALUES(rank_role_ids_json)
+    `, values);
+    return;
+  }
+  await execute(`
+    INSERT INTO guild_team_config (guild_id, lead_role_ids_json, rank_role_ids_json)
+    VALUES (?, ?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      lead_role_ids_json = excluded.lead_role_ids_json,
+      rank_role_ids_json = excluded.rank_role_ids_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, values);
+}
+
+export async function getGuildTeamFeatures(guildId) {
+  const rows = await selectMany(
+    "SELECT feature_key, enabled FROM guild_team_features WHERE guild_id = ?",
+    [guildId],
+  );
+  return Object.fromEntries(rows.map((row) => [row.feature_key, Boolean(row.enabled)]));
+}
+
+export async function setGuildTeamFeature(guildId, featureKey, enabled) {
+  const values = [guildId, featureKey, enabled ? 1 : 0];
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_team_features (guild_id, feature_key, enabled)
+      VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)
+    `, values);
+    return;
+  }
+  await execute(`
+    INSERT INTO guild_team_features (guild_id, feature_key, enabled)
+    VALUES (?, ?, ?)
+    ON CONFLICT(guild_id, feature_key) DO UPDATE SET
+      enabled = excluded.enabled,
+      updated_at = CURRENT_TIMESTAMP
+  `, values);
+}
+
+export async function getTeamMemberStatuses(guildId) {
+  return selectMany(
+    "SELECT user_id, status, note, updated_at FROM team_member_status WHERE guild_id = ?",
+    [guildId],
+  );
+}
+
+export async function setTeamMemberStatus(guildId, userId, status, note) {
+  const values = [guildId, userId, status, note];
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO team_member_status (guild_id, user_id, status, note)
+      VALUES (?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE status = VALUES(status), note = VALUES(note)
+    `, values);
+    return;
+  }
+  await execute(`
+    INSERT INTO team_member_status (guild_id, user_id, status, note)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(guild_id, user_id) DO UPDATE SET
+      status = excluded.status,
+      note = excluded.note,
+      updated_at = CURRENT_TIMESTAMP
+  `, values);
+}
+
+export async function getTeamAbsenceRequests(guildId, userId = null) {
+  const whereUser = userId ? " AND user_id = ?" : "";
+  return selectMany(`
+    SELECT request_id, guild_id, user_id, start_date, end_date, reason, status,
+      reviewed_by, review_note, created_at, updated_at
+    FROM team_absence_requests
+    WHERE guild_id = ?${whereUser}
+    ORDER BY start_date ASC, created_at DESC
+  `, userId ? [guildId, userId] : [guildId]);
+}
+
+export async function createTeamAbsenceRequest(request) {
+  await execute(`
+    INSERT INTO team_absence_requests (
+      request_id, guild_id, user_id, start_date, end_date, reason
+    ) VALUES (?, ?, ?, ?, ?, ?)
+  `, [
+    request.requestId,
+    request.guildId,
+    request.userId,
+    request.startDate,
+    request.endDate,
+    request.reason,
+  ]);
+}
+
+export async function reviewTeamAbsenceRequest(guildId, requestId, status, reviewerId, note) {
+  const result = await execute(`
+    UPDATE team_absence_requests
+    SET status = ?, reviewed_by = ?, review_note = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE guild_id = ? AND request_id = ? AND status = 'pending'
+  `, [status, reviewerId, note, guildId, requestId]);
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function getTeamPositions(guildId, openOnly = false) {
+  return selectMany(`
+    SELECT position_id, guild_id, title, description, rank_role_id, is_open, is_internal, is_active, editor_json, created_by, created_at
+    FROM team_positions
+    WHERE guild_id = ?${openOnly ? " AND is_open = 1" : ""}
+    ORDER BY created_at DESC
+  `, [guildId]);
+}
+
+export async function getTeamPosition(guildId, positionId) {
+  return selectOne(
+    `SELECT position_id, guild_id, title, description, rank_role_id, is_open, is_internal, is_active, editor_json, created_by, created_at
+     FROM team_positions WHERE guild_id = ? AND position_id = ?`,
+    [guildId, positionId],
+  );
+}
+
+export async function saveTeamPosition(position) {
+  const values = [
+    position.positionId,
+    position.guildId,
+    position.title,
+    position.description,
+    position.rankRoleId || null,
+    position.isInternal ? 1 : 0,
+    position.isActive === false ? 0 : 1,
+    JSON.stringify(position.editor || {}),
+    position.createdBy,
+  ];
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO team_positions (position_id, guild_id, title, description, rank_role_id, is_internal, is_active, editor_json, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        title = VALUES(title),
+        description = VALUES(description),
+        rank_role_id = VALUES(rank_role_id),
+        is_internal = VALUES(is_internal),
+        is_active = VALUES(is_active),
+        editor_json = VALUES(editor_json),
+        is_open = 1
+    `, values);
+    return;
+  }
+  await execute(`
+    INSERT INTO team_positions (position_id, guild_id, title, description, rank_role_id, is_internal, is_active, editor_json, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(position_id) DO UPDATE SET
+      title = excluded.title,
+      description = excluded.description,
+      rank_role_id = excluded.rank_role_id,
+      is_internal = excluded.is_internal,
+      is_active = excluded.is_active,
+      editor_json = excluded.editor_json,
+      is_open = 1,
+      updated_at = CURRENT_TIMESTAMP
+  `, values);
+}
+
+export async function closeTeamPosition(guildId, positionId) {
+  await execute(
+    "UPDATE team_positions SET is_open = 0 WHERE guild_id = ? AND position_id = ?",
+    [guildId, positionId],
+  );
+}
+
+export async function updateTeamPosition(guildId, positionId, isOpen, isInternal, isActive) {
+  const result = await execute(
+    "UPDATE team_positions SET is_open = ?, is_internal = ?, is_active = ? WHERE guild_id = ? AND position_id = ?",
+    [isOpen ? 1 : 0, isInternal ? 1 : 0, isActive ? 1 : 0, guildId, positionId],
+  );
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function saveTeamPositionEditor(guildId, positionId, data) {
+  const result = await execute(`
+    UPDATE team_positions
+    SET title = ?, description = ?, rank_role_id = ?, is_open = ?,
+      is_internal = ?, is_active = ?, editor_json = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE guild_id = ? AND position_id = ?
+  `, [
+    data.title,
+    data.description,
+    data.rankRoleId || null,
+    data.isOpen ? 1 : 0,
+    data.isInternal ? 1 : 0,
+    data.isActive ? 1 : 0,
+    JSON.stringify(data.editor),
+    guildId,
+    positionId,
+  ]);
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function deleteTeamPosition(guildId, positionId) {
+  const result = await execute(`
+    DELETE FROM team_positions
+    WHERE guild_id = ? AND position_id = ?
+      AND NOT EXISTS (
+        SELECT 1 FROM team_applications
+        WHERE team_applications.guild_id = team_positions.guild_id
+          AND team_applications.position_id = team_positions.position_id
+      )
+  `, [guildId, positionId]);
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function createTeamApplication(application) {
+  await execute(`
+    INSERT INTO team_applications (
+      application_id, guild_id, position_id, user_id, message, review_note
+    ) VALUES (?, ?, ?, ?, ?, '')
+  `, [
+    application.applicationId,
+    application.guildId,
+    application.positionId,
+    application.userId,
+    application.message,
+  ]);
+}
+
+export async function getTeamApplications(guildId) {
+  return selectMany(`
+    SELECT application_id, position_id, user_id, message, status, reviewer_id,
+      review_note, created_at, updated_at
+    FROM team_applications
+    WHERE guild_id = ?
+    ORDER BY created_at DESC
+  `, [guildId]);
+}
+
+export async function reviewTeamApplication(guildId, applicationId, status, reviewerId, reviewNote) {
+  const result = await execute(`
+    UPDATE team_applications
+    SET status = ?, reviewer_id = ?, review_note = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE guild_id = ? AND application_id = ? AND status = 'pending'
+  `, [status, reviewerId, reviewNote, guildId, applicationId]);
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function claimTeamApplicationReview(guildId, applicationId, reviewerId) {
+  const result = await execute(`
+    UPDATE team_applications
+    SET status = 'processing', reviewer_id = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE guild_id = ? AND application_id = ? AND status = 'pending'
+  `, [reviewerId, guildId, applicationId]);
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function finishTeamApplicationReview(guildId, applicationId, status, reviewerId, reviewNote) {
+  const result = await execute(`
+    UPDATE team_applications
+    SET status = ?, reviewer_id = ?, review_note = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE guild_id = ? AND application_id = ? AND status = 'processing' AND reviewer_id = ?
+  `, [status, reviewerId, reviewNote, guildId, applicationId, reviewerId]);
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function releaseTeamApplicationReview(guildId, applicationId, reviewerId) {
+  const result = await execute(`
+    UPDATE team_applications
+    SET status = 'pending', reviewer_id = NULL, review_note = '', updated_at = CURRENT_TIMESTAMP
+    WHERE guild_id = ? AND application_id = ? AND status = 'processing' AND reviewer_id = ?
+  `, [guildId, applicationId, reviewerId]);
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function resetStaleTeamApplicationReviews(guildId) {
+  const result = await execute(mysqlPool
+    ? `UPDATE team_applications
+       SET status = 'pending', reviewer_id = NULL, review_note = ''
+       WHERE guild_id = ? AND status = 'processing'
+         AND updated_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 15 MINUTE)`
+    : `UPDATE team_applications
+       SET status = 'pending', reviewer_id = NULL, review_note = ''
+       WHERE guild_id = ? AND status = 'processing'
+         AND updated_at < datetime('now', '-15 minutes')`,
+  [guildId]);
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function getTeamProbations(guildId, userId = null) {
+  const whereUser = userId ? " AND user_id = ?" : "";
+  const parameters = userId ? [guildId, userId] : [guildId];
+  return selectMany(`
+    SELECT probation_id, guild_id, user_id, start_date, end_date, status,
+      decision_note, created_by, reviewed_by, created_at, updated_at
+    FROM team_probations
+    WHERE guild_id = ?${whereUser}
+    ORDER BY end_date ASC, created_at DESC
+  `, parameters);
+}
+
+export async function createTeamProbation(probation) {
+  await execute(`
+    INSERT INTO team_probations (
+      probation_id, guild_id, user_id, start_date, end_date, decision_note, created_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `, [
+    probation.probationId,
+    probation.guildId,
+    probation.userId,
+    probation.startDate,
+    probation.endDate,
+    probation.note || "",
+    probation.createdBy,
+  ]);
+}
+
+export async function updateTeamProbation(guildId, probationId, status, reviewerId, note, endDate = null) {
+  if (endDate) {
+    await execute(`
+      UPDATE team_probations
+      SET end_date = ?, status = 'active', decision_note = ?, reviewed_by = ?,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE guild_id = ? AND probation_id = ? AND status IN ('active', 'decision_pending')
+    `, [endDate, note, reviewerId, guildId, probationId]);
+    return;
+  }
+  await execute(`
+    UPDATE team_probations
+    SET status = ?, decision_note = ?, reviewed_by = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE guild_id = ? AND probation_id = ? AND status IN ('active', 'decision_pending')
+  `, [status, note, reviewerId, guildId, probationId]);
+}
+
+export async function getTeamTicketAssignments(guildId) {
+  return selectMany(`
+    SELECT ticket_channel_id, user_id, assigned_by, updated_at
+    FROM team_ticket_assignments WHERE guild_id = ?
+  `, [guildId]);
+}
+
+export async function setTeamTicketAssignment(guildId, channelId, userId, assignedBy) {
+  const values = [guildId, channelId, userId, assignedBy];
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO team_ticket_assignments (guild_id, ticket_channel_id, user_id, assigned_by)
+      VALUES (?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), assigned_by = VALUES(assigned_by)
+    `, values);
+    return;
+  }
+  await execute(`
+    INSERT INTO team_ticket_assignments (guild_id, ticket_channel_id, user_id, assigned_by)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(guild_id, ticket_channel_id) DO UPDATE SET
+      user_id = excluded.user_id,
+      assigned_by = excluded.assigned_by,
+      updated_at = CURRENT_TIMESTAMP
+  `, values);
+}
+
+export async function recordModerationActivity(activity) {
+  await execute(`
+    INSERT INTO moderation_activity (guild_id, moderator_id, target_id, action, reason)
+    VALUES (?, ?, ?, ?, ?)
+  `, [
+    activity.guildId,
+    activity.moderatorId,
+    activity.targetId || null,
+    activity.action,
+    activity.reason || "",
+  ]);
+}
+
+export async function getModerationActivity(guildId, limit = 50) {
+  return selectMany(`
+    SELECT id, moderator_id, target_id, action, reason, created_at
+    FROM moderation_activity
+    WHERE guild_id = ?
+    ORDER BY created_at DESC, id DESC
+    LIMIT ?
+  `, [guildId, limit]);
+}
+
 export async function setGuildModuleEnabled(guildId, moduleKey, enabled) {
   const { modules } = await getGuildSettings(guildId);
   const updatedModules = { ...modules, [moduleKey]: Boolean(enabled) };
@@ -837,6 +1561,27 @@ export async function saveGuildReportChannel(guildId, channelId) {
     VALUES (?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(guild_id) DO UPDATE SET
       report_channel_id = excluded.report_channel_id,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, channelId]);
+}
+
+export async function saveGuildTicketTranscriptChannel(guildId, channelId) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_settings (
+        guild_id, ticket_transcript_channel_id, welcome_message, leave_message, modules_json
+      ) VALUES (?, ?, '👋 Willkommen {user}!', '😢 {user} hat den Server verlassen.', '{}')
+      ON DUPLICATE KEY UPDATE
+        ticket_transcript_channel_id = VALUES(ticket_transcript_channel_id)
+    `, [guildId, channelId]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_settings (guild_id, ticket_transcript_channel_id, updated_at)
+    VALUES (?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      ticket_transcript_channel_id = excluded.ticket_transcript_channel_id,
       updated_at = CURRENT_TIMESTAMP
   `, [guildId, channelId]);
 }

@@ -37,7 +37,10 @@ async function getGuildSettings(guildId) {
       moderationSettings: s.moderation_settings || {},
       ticketCategoryId: s.ticket_category_id,
       supportVoiceChannelId: s.support_voice_channel_id,
-      tickets: s.tickets || {},
+      tickets: {
+        ...(s.tickets || {}),
+        transcriptChannelId: s.ticket_transcript_channel_id || null,
+      },
       modules: s.modules || {},
     };
   } catch (error) {
@@ -126,6 +129,19 @@ async function getModerationCommandAccess(interaction, commandName, fallbackPerm
     }),
     blacklistedRoleIds,
   };
+}
+
+async function recordModerationActivity({ guildId, moderatorId, targetId = null, action, reason = "" }) {
+  try {
+    await client.post(`/api/guilds/${guildId}/moderation-activity`, {
+      moderatorId,
+      targetId,
+      action,
+      reason,
+    });
+  } catch (error) {
+    console.error(`[Moderation] ${action}-Aktivität konnte nicht protokolliert werden (${guildId}):`, error.message);
+  }
 }
 
 /**
@@ -239,6 +255,7 @@ module.exports = {
   getModerationCommandAccess,
   getModerationPermissionRoleIds,
   isModerationAccessAllowed,
+  recordModerationActivity,
   isCommandEnabled,
   syncBotGuilds,
   storeWarning,

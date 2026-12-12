@@ -1,0 +1,76 @@
+---
+import TeamDashboardLayout from "../../../../components/TeamDashboardLayout.astro";
+import TeamPositionEditor from "../../../../components/TeamPositionEditor.astro";
+import {
+  fetchBotGuildMember,
+  fetchBotGuildMembers,
+  fetchBotRoles,
+  hasManageGuildPermission,
+  readDashboardSession,
+} from "../../../../lib/server/auth.mjs";
+import {
+  getBotGuilds,
+  getGuildTeamConfig,
+  getGuildTeamFeatures,
+  getTeamPosition,
+} from "../../../../lib/server/db.mjs";
+import { defaultTeamFeatures } from "../../../../lib/team-features.mjs";
+
+export const prerender = false;
+
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId, positionId } = Astro.params;
+if (!/^\d{17,20}$/.test(guildId || "") || !/^[\w-]{1,64}$/.test(positionId || "")) {
+  return new Response("Ungültige Ausschreibung.", { status: 404 });
+}
+
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+const botGuild = manageableGuild || (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const isAdmin = Boolean(manageableGuild && hasManageGuildPermission(manageableGuild));
+if (!isAdmin) return new Response("Nur Server-Admins dürfen Ausschreibungen bearbeiten.", { status: 403 });
+
+const features = { ...defaultTeamFeatures, ...(await getGuildTeamFeatures(guildId)) };
+if (!features.applications) return new Response("Das Bewerbungs-System ist derzeit deaktiviert.", { status: 409 });
+
+const [teamConfig, member, position, roles, guildMembers] = await Promise.all([
+  getGuildTeamConfig(guildId),
+  fetchBotGuildMember(guildId, session.user.id),
+  getTeamPosition(guildId, positionId),
+  fetchBotRoles(guildId),
+  fetchBotGuildMembers(guildId),
+]);
+if (!member) return new Response("Du bist kein Mitglied dieses Servers.", { status: 403 });
+if (!position) return new Response("Diese Ausschreibung wurde nicht gefunden.", { status: 404 });
+
+const memberCanLead = member.roles.some((roleId) => teamConfig.leadRoleIds.includes(roleId));
+const canAccessTeam = isAdmin || memberCanLead ||
+  member.roles.some((roleId) => teamConfig.rankRoleIds.includes(roleId));
+if (!canAccessTeam) return new Response("Du hast keinen Zugriff auf das Team-Dashboard.", { status: 403 });
+
+const guild = {
+  id: manageableGuild?.id || botGuild.guild_id,
+  name: botGuild.name,
+  icon: botGuild.icon,
+};
+const teamRoleIds = new Set([...teamConfig.rankRoleIds, ...teamConfig.leadRoleIds]);
+const members = guildMembers
+  .filter((entry) => entry.roles.some((roleId) => teamRoleIds.has(roleId)))
+  .map(({ userId, username }) => ({ userId, username }));
+---
+
+<TeamDashboardLayout
+  user={session.user}
+  guild={guild}
+  activePage="ausschreibungen"
+  title={position.title}
+>
+  <TeamPositionEditor
+    guild={guild}
+    position={position}
+    roles={roles}
+    rankRoleIds={teamConfig.rankRoleIds}
+    members={members}
+  />
+</TeamDashboardLayout>

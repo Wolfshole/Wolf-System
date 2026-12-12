@@ -1,5 +1,5 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require("discord.js");
-const { getModerationCommandAccess } = require("../utils/api");
+const { getModerationCommandAccess, recordModerationActivity } = require("../utils/api");
 const {
   BLACKLISTED_TARGET_ERROR,
   fetchGuildMemberForModeration,
@@ -46,6 +46,13 @@ module.exports = {
 
     const reason = interaction.options.getString("grund") || "Kein Grund angegeben";
     await member.kick(`${reason} | Moderator: ${interaction.user.tag}`);
+    void recordModerationActivity({
+      guildId: interaction.guild.id,
+      moderatorId: interaction.user.id,
+      targetId: user.id,
+      action: "kick",
+      reason,
+    });
     return interaction.reply({ content: `${user.tag} wurde entfernt. Grund: ${reason}`, ephemeral: true });
   },
 };

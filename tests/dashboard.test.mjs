@@ -48,6 +48,7 @@ test("per-guild welcome and leave settings are saved and read back", async () =>
     leave_message: "Goodbye {user}",
     log_channel_id: null,
     report_channel_id: null,
+    ticket_transcript_channel_id: null,
     moderation_roles: {},
     moderation_settings: {
       minimum_warnings: 3,
@@ -160,6 +161,23 @@ test("ticket settings persist independently for each guild", async () => {
   });
 });
 
+test("ticket transcript archive channel persists per guild", async () => {
+  const firstGuild = "18345678901234567";
+  const secondGuild = "19345678901234567";
+  const archiveChannelId = "28345678901234567";
+
+  await databaseModule.saveGuildTicketTranscriptChannel(firstGuild, archiveChannelId);
+
+  assert.equal(
+    (await databaseModule.getGuildSettings(firstGuild)).ticket_transcript_channel_id,
+    archiveChannelId,
+  );
+  assert.equal(
+    (await databaseModule.getGuildSettings(secondGuild)).ticket_transcript_channel_id,
+    null,
+  );
+});
+
 test("multiple ticket panels persist per guild and the ticket module can be toggled", async () => {
   const guildId = "17345678901234567";
   const panels = [
@@ -200,10 +218,10 @@ test("multiple ticket panels persist per guild and the ticket module can be togg
   assert.equal((await databaseModule.getGuildTicketPanels(guildId)).length, 2);
 });
 
-test("closing a ticket removes requester access while keeping staff read access", async () => {
+test("closing a ticket archives its transcript before deleting the channel", async () => {
   const ownerId = "18345678901234567";
   const supportRoleId = "28345678901234567";
-  const permissionEdits = [];
+  const archiveChannelId = "48345678901234567";
   const transcriptMessage = {
     id: "38345678901234567",
     createdTimestamp: 1,
@@ -214,25 +232,34 @@ test("closing a ticket removes requester access while keeping staff read access"
     embeds: [],
   };
   const transcriptMessages = new Map([[transcriptMessage.id, transcriptMessage]]);
-  let topic;
-  let channelName = "ticket-member";
+  let deleted = false;
+  const closeSteps = [];
   let reply;
   let staffTranscript;
   let requesterTranscript;
-  let removedComponents = false;
   const interaction = {
     customId: "wolf-ticket:close",
+    guild: {
+      channels: {
+        fetch: async (id) => ({
+          id,
+          type: 0,
+          send: async (payload) => {
+            closeSteps.push("archive");
+            staffTranscript = payload;
+          },
+        }),
+      },
+    },
     channel: {
       id: "38345678901234567",
-      topic: `wolf-ticket:open:${ownerId}:${supportRoleId}`,
-      name: channelName,
-      permissionOverwrites: {
-        edit: async (id, permissions) => permissionEdits.push([id, permissions]),
-      },
+      topic: `wolf-ticket:open:${ownerId}:${supportRoleId}:${archiveChannelId}`,
+      name: "ticket-member",
       messages: { fetch: async () => transcriptMessages },
-      send: async (payload) => { staffTranscript = payload; },
-      setTopic: async (value) => { topic = value; },
-      setName: async (value) => { channelName = value; },
+      delete: async () => {
+        closeSteps.push("delete");
+        deleted = true;
+      },
     },
     member: { roles: { cache: { has: () => false } } },
     memberPermissions: { has: () => false },
@@ -242,24 +269,65 @@ test("closing a ticket removes requester access while keeping staff read access"
     },
     deferReply: async () => {},
     editReply: async (value) => { reply = value; },
-    message: { edit: async () => { removedComponents = true; } },
+    message: { edit: async () => {} },
   };
 
   await handleTicketButton(interaction);
 
-  assert.equal(permissionEdits[0][0], ownerId);
-  assert.equal(permissionEdits[0][1].ViewChannel, false);
-  assert.equal(permissionEdits[0][1].SendMessages, false);
-  assert.equal(permissionEdits[1][0], supportRoleId);
-  assert.equal(permissionEdits[1][1].ViewChannel, true);
-  assert.equal(permissionEdits[1][1].ReadMessageHistory, true);
-  assert.equal(topic, `wolf-ticket:closed:${ownerId}:${supportRoleId}`);
-  assert.equal(channelName, "geschlossen-ticket-member");
+  assert.equal(deleted, true);
+  assert.deepEqual(closeSteps, ["archive", "delete"]);
   assert.equal(staffTranscript.files[0].name, `ticket-${interaction.channel.id}-transcript.html`);
   assert.equal(requesterTranscript.files[0].name, staffTranscript.files[0].name);
-  assert.equal(removedComponents, true);
-  assert.match(reply, /geschlossen/);
+  assert.match(reply, /gelöscht/);
   assert.match(reply, /per DM/);
+});
+
+test("ticket stays open when transcript archival fails", async () => {
+  const ownerId = "18345678901234567";
+  const supportRoleId = "28345678901234567";
+  let deleted = false;
+  let reply;
+  const interaction = {
+    customId: "wolf-ticket:close",
+    guild: {
+      channels: {
+        fetch: async (id) => ({
+          id,
+          type: 0,
+          send: async () => { throw new Error("archive send failed"); },
+        }),
+      },
+    },
+    channel: {
+      id: "38345678901234567",
+      topic: `wolf-ticket:open:${ownerId}:${supportRoleId}:48345678901234567`,
+      name: "ticket-member",
+      messages: {
+        fetch: async () => new Map([["1", {
+          id: "1",
+          createdTimestamp: 1,
+          content: "Bitte helft mir.",
+          author: { id: ownerId, username: "Mitglied" },
+          attachments: new Map(),
+          embeds: [],
+        }]]),
+      },
+      delete: async () => { deleted = true; },
+    },
+    member: { roles: { cache: { has: () => false } } },
+    memberPermissions: { has: () => false },
+    user: {
+      id: ownerId,
+      send: async () => {},
+    },
+    deferReply: async () => {},
+    editReply: async (value) => { reply = value; },
+  };
+
+  await handleTicketButton(interaction);
+
+  assert.equal(deleted, false);
+  assert.match(reply, /blieb offen/);
 });
 
 test("ticket transcript escapes message HTML and marks omitted history", () => {
@@ -414,6 +482,205 @@ test("moderation permissions group remaining commands and preserve legacy role s
   );
   assert.deepEqual(getModerationPermissionRoleIds({ clear: ["role-clear"] }, "clear"), []);
   assert.deepEqual(getModerationPermissionRoleIds({}, "report"), []);
+});
+
+test("team settings, availability, applications, ticket assignments and moderation activity persist per guild", async () => {
+  const guildId = "15345678901234567";
+  const userId = "25345678901234567";
+  const positionId = "team-position-test";
+  await databaseModule.setGuildTeamFeature(guildId, "calendar", true);
+  assert.deepEqual(await databaseModule.getGuildTeamFeatures(guildId), { calendar: true });
+  await databaseModule.saveGuildTeamConfig(guildId, ["35345678901234567"], ["45345678901234567"]);
+  assert.deepEqual(await databaseModule.getGuildTeamConfig(guildId), {
+    leadRoleIds: ["35345678901234567"],
+    rankRoleIds: ["45345678901234567"],
+  });
+
+  await databaseModule.setTeamMemberStatus(guildId, userId, "limited", "Bis Freitag weniger aktiv");
+  assert.equal((await databaseModule.getTeamMemberStatuses(guildId))[0].note, "Bis Freitag weniger aktiv");
+
+  await databaseModule.saveTeamPosition({
+    positionId,
+    guildId,
+    title: "Moderation",
+    description: "Bewerbungen offen",
+    rankRoleId: "45345678901234567",
+    isInternal: true,
+    createdBy: userId,
+  });
+  const savedPosition = (await databaseModule.getTeamPositions(guildId, true))[0];
+  assert.equal(savedPosition.position_id, positionId);
+  assert.equal(Boolean(savedPosition.is_internal), true);
+  await databaseModule.updateTeamPosition(guildId, positionId, true, false, true);
+  assert.equal(Boolean((await databaseModule.getTeamPositions(guildId, true))[0].is_internal), false);
+  const editor = {
+    translations: {
+      "de-DE": {
+        title: "Moderation",
+        shortDescription: "Teamverstärkung",
+        description: "Bewerbungen offen",
+        applicantProfile: "",
+        questions: [{
+          id: "question-name",
+          type: "short_text",
+          text: "Twitch Name?",
+          helpText: "",
+          placeholder: "",
+          required: true,
+          minLength: 0,
+          maxLength: 255,
+          minValue: null,
+          maxValue: null,
+        }],
+      },
+    },
+    settings: {
+      isActive: true,
+      isOpen: true,
+      isInternal: false,
+      imageData: "",
+      defaultProbationDays: 30,
+      allowedRoleIds: [],
+      assignableRankRoleIds: [],
+      assignableRoleIds: [],
+      assignedMemberIds: [],
+    },
+  };
+  await databaseModule.saveTeamPositionEditor(guildId, positionId, {
+    title: "Moderation",
+    description: "Bewerbungen offen",
+    rankRoleId: null,
+    isActive: true,
+    isOpen: true,
+    isInternal: false,
+    editor,
+  });
+  assert.equal(JSON.parse((await databaseModule.getTeamPositions(guildId, true))[0].editor_json).translations["de-DE"].questions[0].type, "short_text");
+  await databaseModule.createTeamApplication({
+    applicationId: "team-application-test",
+    guildId,
+    positionId,
+    userId,
+    message: "Ich möchte dem Team helfen und bringe Erfahrung mit.",
+  });
+  assert.equal(await databaseModule.reviewTeamApplication(
+    guildId,
+    "team-application-test",
+    "accepted",
+    "35345678901234567",
+    "Willkommen im Team",
+  ), 1);
+  assert.equal((await databaseModule.getTeamApplications(guildId))[0].status, "accepted");
+  assert.equal(
+    await databaseModule.reviewTeamApplication(
+      guildId,
+      "team-application-test",
+      "rejected",
+      "35345678901234567",
+      "Bereits entschieden",
+    ),
+    0,
+  );
+
+  await databaseModule.setTeamTicketAssignment(
+    guildId,
+    "55345678901234567",
+    userId,
+    "35345678901234567",
+  );
+  assert.equal((await databaseModule.getTeamTicketAssignments(guildId))[0].user_id, userId);
+
+  await databaseModule.recordModerationActivity({
+    guildId,
+    moderatorId: "35345678901234567",
+    targetId: userId,
+    action: "warn",
+    reason: "Testgrund",
+  });
+  assert.equal((await databaseModule.getModerationActivity(guildId))[0].action, "warn");
+});
+
+test("team probation records are scoped by member and persist extensions and decisions", async () => {
+  const guildId = "16345678901234567";
+  const userId = "26345678901234567";
+  const probationId = "team-probation-test";
+  await databaseModule.createTeamProbation({
+    probationId,
+    guildId,
+    userId,
+    startDate: "2026-01-01",
+    endDate: "2026-02-01",
+    note: "Startnotiz",
+    createdBy: "36345678901234567",
+  });
+
+  assert.equal((await databaseModule.getTeamProbations(guildId))[0].status, "active");
+  assert.equal((await databaseModule.getTeamProbations(guildId, userId)).length, 1);
+  assert.equal((await databaseModule.getTeamProbations(guildId, "46345678901234567")).length, 0);
+
+  await databaseModule.updateTeamProbation(
+    guildId,
+    probationId,
+    "active",
+    "56345678901234567",
+    "Verlängert",
+    "2026-03-01",
+  );
+  let [probation] = await databaseModule.getTeamProbations(guildId);
+  assert.equal(probation.end_date, "2026-03-01");
+  assert.equal(probation.decision_note, "Verlängert");
+  assert.equal(probation.reviewed_by, "56345678901234567");
+
+  await databaseModule.updateTeamProbation(
+    guildId,
+    probationId,
+    "passed",
+    "66345678901234567",
+    "Bestanden",
+  );
+  [probation] = await databaseModule.getTeamProbations(guildId);
+  assert.equal(probation.status, "passed");
+  assert.equal(probation.decision_note, "Bestanden");
+});
+
+test("team absence requests are scoped by member and persist leadership decisions", async () => {
+  const guildId = "17345678901234567";
+  const userId = "27345678901234567";
+  const requestId = "team-absence-request-test";
+  await databaseModule.createTeamAbsenceRequest({
+    requestId,
+    guildId,
+    userId,
+    startDate: "2026-06-10",
+    endDate: "2026-06-12",
+    reason: "Private Termine",
+  });
+
+  assert.equal((await databaseModule.getTeamAbsenceRequests(guildId))[0].status, "pending");
+  assert.equal((await databaseModule.getTeamAbsenceRequests(guildId, userId)).length, 1);
+  assert.equal((await databaseModule.getTeamAbsenceRequests(guildId, "37345678901234567")).length, 0);
+
+  await databaseModule.reviewTeamAbsenceRequest(
+    guildId,
+    requestId,
+    "approved",
+    "37345678901234567",
+    "Genehmigt",
+  );
+  const [absence] = await databaseModule.getTeamAbsenceRequests(guildId, userId);
+  assert.equal(absence.status, "approved");
+  assert.equal(absence.reviewed_by, "37345678901234567");
+  assert.equal(absence.review_note, "Genehmigt");
+  assert.equal(
+    await databaseModule.reviewTeamAbsenceRequest(
+      guildId,
+      requestId,
+      "rejected",
+      "47345678901234567",
+      "Bereits entschieden",
+    ),
+    0,
+  );
 });
 
 test("status checks calculate rolling availability and open or resolve incidents", async () => {

@@ -28,6 +28,7 @@ export async function GET({ request, params }) {
     leave_message: settings.leave_message,
     log_channel_id: settings.log_channel_id,
     report_channel_id: settings.report_channel_id,
+    ticket_transcript_channel_id: settings.ticket_transcript_channel_id,
     moderation_roles: settings.moderation_roles,
     moderation_settings: settings.moderation_settings,
     modules: settings.modules,

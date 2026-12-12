@@ -1,5 +1,5 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require("discord.js");
-const { getModerationCommandAccess } = require("../utils/api");
+const { getModerationCommandAccess, recordModerationActivity } = require("../utils/api");
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -26,6 +26,12 @@ module.exports = {
     }
     try {
       await interaction.guild.bans.remove(userId, `Moderator: ${interaction.user.tag}`);
+      void recordModerationActivity({
+        guildId: interaction.guild.id,
+        moderatorId: interaction.user.id,
+        targetId: userId,
+        action: "unban",
+      });
       return interaction.reply({ content: `Der Bann für <@${userId}> wurde aufgehoben.`, ephemeral: true });
     } catch {
       return interaction.reply({ content: "Der Nutzer ist nicht gebannt oder ich habe keine Berechtigung.", ephemeral: true });

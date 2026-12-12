@@ -1,5 +1,5 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require("discord.js");
-const { getModerationCommandAccess } = require("../utils/api");
+const { getModerationCommandAccess, recordModerationActivity } = require("../utils/api");
 const {
   BLACKLISTED_TARGET_ERROR,
   fetchGuildMemberForModeration,
@@ -64,6 +64,13 @@ module.exports = {
 
     try {
       await member.timeout(minutes * 60 * 1000, "Gemutet per Command");
+      void recordModerationActivity({
+        guildId: interaction.guild.id,
+        moderatorId: interaction.user.id,
+        targetId: target.id,
+        action: "mute",
+        reason: `Dauer: ${minutes} Minuten`,
+      });
       await interaction.reply({
         content: `✅ ${target.tag} wurde für ${minutes} Minuten gemutet.`,
         ephemeral: true,
