@@ -30,7 +30,6 @@ import {
   resetStaleTeamApplicationReviews,
   getTeamTicketAssignments,
   getUserPreferences,
-  reviewTeamApplication,
   reviewTeamAbsenceRequest,
   saveGuildTeamConfig,
   saveTeamPosition,
@@ -819,15 +818,124 @@ export async function POST({ request, params }) {
       typeof body.note !== "string" || body.note.length > 1000) {
       return new Response("Ungültige Bewerbungsentscheidung.", { status: 400 });
     }
-    const updated = await reviewTeamApplication(
+
+    const application = (await getTeamApplications(params.guildId))
+      .find((entry) => entry.application_id === body.applicationId);
+    if (!application || application.status !== "pending") {
+      return new Response("Diese Bewerbung wurde bereits bearbeitet.", { status: 409 });
+    }
+    const position = await getTeamPosition(params.guildId, application.position_id);
+    if (!position) return new Response("Die Ausschreibung wurde nicht gefunden.", { status: 404 });
+    const positionSettings = JSON.parse(position.editor_json || "{}").settings || {};
+    const assignedMemberIds = Array.isArray(positionSettings.assignedMemberIds)
+      ? positionSettings.assignedMemberIds
+      : [];
+    if (!access.isAdmin && !access.isLead && !assignedMemberIds.includes(access.session.user.id)) {
+      return new Response("Du bist dieser Ausschreibung nicht als Prüfer zugewiesen.", { status: 403 });
+    }
+
+    const selectedRankRoleId = body.status === "accepted" ? body.rankRoleId || "" : "";
+    const selectedAdditionalRoleIds = body.status === "accepted" ? body.discordRoleIds : [];
+    if ((body.status === "accepted" &&
+        (typeof body.rankRoleId !== "string" || !Array.isArray(body.discordRoleIds))) ||
+      selectedAdditionalRoleIds.some((id) => !isDiscordId(id))) {
+      return new Response("Ungültige Rollenauswahl.", { status: 400 });
+    }
+    const assignableRankRoleIds = Array.isArray(positionSettings.assignableRankRoleIds)
+      ? positionSettings.assignableRankRoleIds
+      : [];
+    const assignableRoleIds = Array.isArray(positionSettings.assignableRoleIds)
+      ? positionSettings.assignableRoleIds
+      : [];
+    const additionalRoleIds = [...new Set(selectedAdditionalRoleIds)];
+    if ((selectedRankRoleId && !assignableRankRoleIds.includes(selectedRankRoleId)) ||
+      additionalRoleIds.some((id) => !assignableRoleIds.includes(id))) {
+      return new Response("Die ausgewählten Rollen sind für diese Ausschreibung nicht freigegeben.", { status: 400 });
+    }
+
+    const startProbation = body.status === "accepted" && body.startProbation === true;
+    if (body.status === "accepted" && body.startProbation !== undefined &&
+      typeof body.startProbation !== "boolean") {
+      return new Response("Ungültige Probezeiteinstellung.", { status: 400 });
+    }
+    let probationEndDate = null;
+    const probationDays = body.probationDays;
+    if (startProbation) {
+      if (!access.features.probation || !Number.isInteger(probationDays) ||
+        probationDays < 1 || probationDays > 365) {
+        return new Response("Gib eine Probezeit zwischen 1 und 365 Tagen an.", { status: 400 });
+      }
+      const endDate = new Date();
+      endDate.setUTCHours(0, 0, 0, 0);
+      endDate.setUTCDate(endDate.getUTCDate() + probationDays);
+      probationEndDate = endDate.toISOString().slice(0, 10);
+      const existing = await getTeamProbations(params.guildId, application.user_id);
+      if (existing.some((entry) => ["active", "decision_pending"].includes(entry.status))) {
+        return new Response("Für dieses Mitglied besteht bereits eine laufende Probezeit.", { status: 409 });
+      }
+    }
+
+    const target = body.status === "accepted"
+      ? await fetchBotGuildMember(params.guildId, application.user_id)
+      : null;
+    if (body.status === "accepted" && !target) {
+      return new Response("Der Bewerber ist nicht mehr Mitglied dieses Servers.", { status: 404 });
+    }
+    const claimed = await claimTeamApplicationReview(
       params.guildId,
       body.applicationId,
-      body.status,
       access.session.user.id,
-      body.note.trim(),
     );
-    if (!updated) {
-      return new Response("Diese Bewerbung wurde bereits bearbeitet.", { status: 409 });
+    if (!claimed) return new Response("Diese Bewerbung wird bereits bearbeitet.", { status: 409 });
+
+    try {
+      if (body.status === "accepted") {
+        let roles = target.roles;
+        if (selectedRankRoleId || assignableRankRoleIds.length) {
+          const rankUpdated = await setBotGuildMemberRank(
+            params.guildId,
+            application.user_id,
+            access.config.rankRoleIds,
+            selectedRankRoleId,
+          );
+          if (!rankUpdated) throw new Error("Der Bewerber wurde auf Discord nicht gefunden.");
+          roles = (await fetchBotGuildMember(params.guildId, application.user_id))?.roles || roles;
+        }
+        if (additionalRoleIds.some((id) => !roles.includes(id))) {
+          const roleUpdated = await setBotGuildMemberRoles(
+            params.guildId,
+            application.user_id,
+            [...roles, ...additionalRoleIds],
+          );
+          if (!roleUpdated) throw new Error("Der Bewerber wurde auf Discord nicht gefunden.");
+        }
+        if (startProbation) {
+          await createTeamProbation({
+            probationId: randomUUID(),
+            guildId: params.guildId,
+            userId: application.user_id,
+            startDate: new Date().toISOString().slice(0, 10),
+            endDate: probationEndDate,
+            note: body.note.trim(),
+            createdBy: access.session.user.id,
+          });
+        }
+      }
+      const finished = await finishTeamApplicationReview(
+        params.guildId,
+        body.applicationId,
+        body.status,
+        access.session.user.id,
+        body.note.trim(),
+      );
+      if (!finished) throw new Error("Die Bewerbungsentscheidung konnte nicht abgeschlossen werden.");
+    } catch (error) {
+      await releaseTeamApplicationReview(params.guildId, body.applicationId, access.session.user.id);
+      console.error(`[Dashboard] Bewerbung ${body.applicationId} konnte nicht vollständig verarbeitet werden:`, error);
+      return new Response(
+        "Die Bewerbung konnte nicht vollständig verarbeitet werden. Prüfe Bot-Rollenrechte und versuche es erneut.",
+        { status: 502 },
+      );
     }
     return Response.json({ ok: true });
   }
