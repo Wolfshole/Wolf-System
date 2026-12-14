@@ -15,8 +15,12 @@ import {
   saveGuildReportChannel,
   saveGuildSettings,
   getGuildTicketPanels,
+  deleteGuildTicketPanel,
+  getGuildTicketRatingSettings,
+  getGuildTicketRatingSummary,
   saveGuildTicketPanel,
-  saveGuildTicketTranscriptChannel,
+  saveGuildTicketTranscriptSettings,
+  saveGuildTicketRatingSettings,
   setGuildModuleEnabled,
   setGuildTicketModuleEnabled,
   getUserPreferences,
@@ -38,11 +42,13 @@ export async function GET({ request, params }) {
   const access = await getAuthorizedGuild(request, params.guildId);
   if (access.response) return access.response;
 
-  const [settings, channels] = await Promise.all([
+  const [settings, channels, ratingSettings, ratingSummary] = await Promise.all([
     getGuildSettings(params.guildId),
     fetchBotTextChannels(params.guildId),
+    getGuildTicketRatingSettings(params.guildId),
+    getGuildTicketRatingSummary(params.guildId),
   ]);
-  return Response.json({ settings, channels });
+  return Response.json({ settings, channels, ratingSettings, ratingSummary });
 }
 
 export async function POST({ request, params }) {
@@ -168,6 +174,67 @@ export async function POST({ request, params }) {
 
   if (settingsSection === "ticket") {
     const action = String(form.get("ticket_action") || "save_panel");
+    if (action === "delete_panel") {
+      const panelId = String(form.get("panel_id") || "");
+      if (!/^[a-zA-Z0-9-]{1,64}$/.test(panelId)) {
+        return Response.json({ ok: false, error: "Ungültige Panel-ID." }, { status: 400 });
+      }
+      const panel = (await getGuildTicketPanels(params.guildId)).find((item) => item.panel_id === panelId);
+      if (!panel) return Response.json({ ok: false, error: "Dieses Ticket-Panel wurde nicht gefunden." }, { status: 404 });
+      if (panel.message_id) {
+        if (!process.env.TOKEN) return Response.json({ ok: false, error: "Der Bot-Token fehlt oder ist ungültig." }, { status: 503 });
+        try {
+          const response = await fetch(`https://discord.com/api/v10/channels/${encodeURIComponent(panel.panel_channel_id)}/messages/${encodeURIComponent(panel.message_id)}`, {
+            method: "DELETE",
+            headers: { Authorization: `Bot ${process.env.TOKEN}` },
+          });
+          if (!response.ok && response.status !== 404) {
+            return Response.json({ ok: false, error: response.status === 403 ? "Wolf darf die Panel-Nachricht in Discord nicht löschen." : "Discord konnte die Panel-Nachricht nicht löschen." }, { status: response.status });
+          }
+        } catch (error) {
+          console.error("[Dashboard] Ticket-Panel-Nachricht konnte nicht gelöscht werden:", error);
+          return Response.json({ ok: false, error: "Discord konnte nicht erreicht werden. Das Panel wurde nicht gelöscht." }, { status: 502 });
+        }
+      }
+      await deleteGuildTicketPanel(params.guildId, panelId);
+      return Response.json({ ok: true });
+    }
+    if (action === "create_panel") {
+      const panelName = String(form.get("panel_name") || "").trim();
+      const panelChannelId = String(form.get("panel_channel_id") || "");
+      if (panelName.length < 1 || panelName.length > 50) {
+        return Response.json({ ok: false, error: "Der Name muss zwischen 1 und 50 Zeichen lang sein." }, { status: 400 });
+      }
+      const channels = await fetchBotTextChannels(params.guildId);
+      if (!channels.some((channel) => channel.id === panelChannelId)) {
+        return Response.json({ ok: false, error: "Wähle einen gültigen Textkanal für das Panel." }, { status: 400 });
+      }
+      const panel = {
+        panel_id: randomUUID(),
+        name: panelName,
+        category_id: null,
+        support_role_id: null,
+        panel_channel_id: panelChannelId,
+        message_id: null,
+        settings: {
+          openTicketsPerUser: 0,
+          tagTeam: true,
+          channelNameTemplate: "%PREFIX%-%USER_ID%",
+          showCapacity: true,
+          teamOnlyClose: false,
+          closeRequestAfterClaim: true,
+          allowCreatorAddMembers: true,
+          creatorLeaveAction: "notice",
+          openingHours: [],
+          panelTitle: panelName,
+          panelDescription: "Benötigst du Hilfe? Klicke auf den Button, um ein privates Ticket zu öffnen.",
+          panelButtonLabel: "Ticket erstellen",
+          ticketWelcomeMessage: "Bitte beschreibe dein Anliegen. Das Team antwortet hier.",
+        },
+      };
+      await saveGuildTicketPanel(params.guildId, panel);
+      return Response.json({ ok: true, panel }, { status: 201 });
+    }
     if (action === "toggle_module") {
       const enabled = form.get("enabled") === "true";
       await setGuildTicketModuleEnabled(params.guildId, enabled);
@@ -175,9 +242,12 @@ export async function POST({ request, params }) {
     }
     if (action === "save_transcript_channel") {
       const transcriptChannelId = String(form.get("transcript_channel_id") || "");
+      const transcriptsEnabled = form.has("transcripts_enabled")
+        ? form.get("transcripts_enabled") === "true"
+        : Boolean(transcriptChannelId);
       const channels = await fetchBotTextChannels(params.guildId);
       if (
-        transcriptChannelId &&
+        transcriptsEnabled && transcriptChannelId &&
         !channels.some((channel) => channel.id === transcriptChannelId)
       ) {
         return new Response("Wähle einen gültigen Textkanal für Ticket-Transcripts.", {
@@ -185,21 +255,59 @@ export async function POST({ request, params }) {
         });
       }
 
-      await saveGuildTicketTranscriptChannel(params.guildId, transcriptChannelId || null);
+      if (transcriptsEnabled && !transcriptChannelId) {
+        return new Response("Wähle einen Archivkanal oder deaktiviere Transcripts.", { status: 400 });
+      }
+      await saveGuildTicketTranscriptSettings(params.guildId, { enabled: transcriptsEnabled, channelId: transcriptChannelId || null });
       return new Response(null, {
         status: 303,
         headers: { Location: `/dashboard/${params.guildId}/ticket?saved=1` },
       });
     }
-    if (action !== "save_panel" && action !== "publish_panel") {
+    if (action === "save_rating_settings") {
+      const enabled = form.get("ratings_enabled") === "true";
+      const question = String(form.get("rating_question") || "").trim();
+      const channelId = String(form.get("rating_channel_id") || "");
+      if (question.length > 200 || (enabled && question.length < 3)) {
+        return new Response("Die Bewertungsfrage muss zwischen 3 und 200 Zeichen lang sein.", { status: 400 });
+      }
+      const channels = await fetchBotTextChannels(params.guildId);
+      if ((enabled && !channelId) || (channelId && !channels.some((channel) => channel.id === channelId))) {
+        return new Response("Wähle einen gültigen Textkanal für die Ticket-Bewertungen.", { status: 400 });
+      }
+      await saveGuildTicketRatingSettings(params.guildId, {
+        enabled,
+        question: question || "Wie zufrieden bist du mit unserem Support?",
+        channelId: channelId || null,
+      });
+      return new Response(null, {
+        status: 303,
+        headers: { Location: `/dashboard/${params.guildId}/ticket?saved=1` },
+      });
+    }
+    if (action !== "save_panel" && action !== "publish_panel" && action !== "save_panel_config") {
       return Response.json({ ok: false, error: "Ungültige Ticket-Aktion." }, { status: 400 });
     }
 
     const panelIdInput = String(form.get("panel_id") || "");
     const panelName = String(form.get("panel_name") || "").trim();
-    const categoryId = String(form.get("category_id") || "");
-    const supportRoleId = String(form.get("support_role_id") || "");
+    let categoryId = String(form.get("category_id") || "");
+    let supportRoleId = String(form.get("support_role_id") || "");
     const panelChannelId = String(form.get("panel_channel_id") || "");
+    const transcriptChannelId = String(form.get("transcript_channel_id") || "");
+    const transcriptsEnabled = form.has("transcripts_enabled")
+      ? form.get("transcripts_enabled") === "true"
+      : Boolean(transcriptChannelId);
+    const ratingsEnabled = form.get("ratings_enabled") === "true";
+    const ratingQuestion = String(form.get("rating_question") || "").trim();
+    const ratingChannelId = String(form.get("rating_channel_id") || "");
+    let panelSettings = {};
+    try {
+      panelSettings = JSON.parse(String(form.get("panel_settings") || "{}"));
+      if (!panelSettings || typeof panelSettings !== "object" || Array.isArray(panelSettings)) throw new Error("invalid settings");
+    } catch {
+      return Response.json({ ok: false, error: "Die Panel-Einstellungen sind ungültig." }, { status: 400 });
+    }
     const panels = await getGuildTicketPanels(params.guildId);
     if (panelIdInput && !/^[a-zA-Z0-9-]{1,64}$/.test(panelIdInput)) {
       return Response.json({ ok: false, error: "Ungültige Panel-ID." }, { status: 400 });
@@ -224,9 +332,41 @@ export async function POST({ request, params }) {
     const validPanelChannel = channels.some((channel) =>
       channel.id === panelChannelId && (channel.type === 0 || channel.type === 5),
     );
+    const validTextChannel = (channelId) => channels.some((channel) =>
+      channel.id === channelId && (channel.type === 0 || channel.type === 5),
+    );
     const validSupportRole = roles.some((role) => role.id === supportRoleId);
-    if (!validCategory || !validPanelChannel || !validSupportRole) {
+    const categoryEntries = Array.isArray(panelSettings.categories) ? panelSettings.categories : [];
+    const snippetEntries = Array.isArray(panelSettings.snippets) ? panelSettings.snippets : [];
+    const validSnippets = snippetEntries.length <= 25 && snippetEntries.every((entry) =>
+      entry && typeof entry.id === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(entry.id) &&
+      typeof entry.name === "string" && entry.name.trim().length > 0 && entry.name.length <= 40 &&
+      typeof entry.content === "string" && entry.content.trim().length > 0 && entry.content.length <= 1800
+    );
+    const validConfiguredCategories = categoryEntries.every((entry) =>
+      entry && typeof entry.name === "string" && entry.name.trim().length > 0 && entry.name.length <= 80 &&
+      typeof entry.id === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(entry.id) &&
+      channels.some((channel) => channel.id === entry.discordCategoryId && channel.type === 4) &&
+      roles.some((role) => role.id === entry.supportRoleId) &&
+      Array.isArray(entry.questions) && entry.questions.length <= 5 && entry.questions.every((question) => typeof question === "string" && question.length <= 200)
+    );
+    if (!validPanelChannel || !validConfiguredCategories || !validSnippets || categoryEntries.length > 25 || (!categoryEntries.length && (!validCategory || !validSupportRole))) {
       return Response.json({ ok: false, error: "Wähle eine gültige Kategorie, Support-Rolle und einen Textkanal." }, { status: 400 });
+    }
+    if (categoryEntries.length) {
+      categoryId = validCategory ? categoryId : categoryEntries[0].discordCategoryId;
+      supportRoleId = validSupportRole ? supportRoleId : categoryEntries[0].supportRoleId;
+    }
+    if (transcriptsEnabled && transcriptChannelId && !validTextChannel(transcriptChannelId)) {
+      return Response.json({ ok: false, error: "Wähle einen gültigen Textkanal für das Transcript-Archiv." }, { status: 400 });
+    }
+    if (transcriptsEnabled && !transcriptChannelId) {
+      return Response.json({ ok: false, error: "Wähle einen Archivkanal oder deaktiviere Transcripts." }, { status: 400 });
+    }
+    if ((ratingQuestion.length > 200 || (ratingsEnabled && ratingQuestion.length < 3)) ||
+      (ratingsEnabled && (!ratingChannelId || !validTextChannel(ratingChannelId))) ||
+      (ratingChannelId && !validTextChannel(ratingChannelId))) {
+      return Response.json({ ok: false, error: "Prüfe Bewertungsfrage und Zielkanal. Bei aktiven Bewertungen muss ein gültiger Textkanal ausgewählt sein." }, { status: 400 });
     }
 
     const panel = {
@@ -236,8 +376,17 @@ export async function POST({ request, params }) {
       support_role_id: supportRoleId,
       panel_channel_id: panelChannelId,
       message_id: currentPanel?.panel_channel_id === panelChannelId ? currentPanel.message_id : null,
+      settings: { ...JSON.parse(currentPanel?.settings_json || "{}"), ...panelSettings },
     };
     await saveGuildTicketPanel(params.guildId, panel);
+    await Promise.all([
+      saveGuildTicketTranscriptSettings(params.guildId, { enabled: transcriptsEnabled, channelId: transcriptChannelId || null }),
+      saveGuildTicketRatingSettings(params.guildId, {
+        enabled: ratingsEnabled,
+        question: ratingQuestion || "Wie zufrieden bist du mit unserem Support?",
+        channelId: ratingChannelId || null,
+      }),
+    ]);
 
     if (action === "publish_panel") {
       if (!process.env.TOKEN) {
@@ -246,18 +395,24 @@ export async function POST({ request, params }) {
 
       try {
         const messagesUrl = `https://discord.com/api/v10/channels/${encodeURIComponent(panelChannelId)}/messages`;
+        const categoryMenu = Array.isArray(panel.settings?.categories) && panel.settings.categories.length
+          ? [{
+            type: 3,
+            custom_id: `wolf-ticket:category:${panel.panel_id}`,
+            placeholder: "Kategorie auswählen",
+            min_values: 1,
+            max_values: 1,
+            options: panel.settings.categories.slice(0, 25).map((category) => ({
+              label: String(category.name).slice(0, 100),
+              value: String(category.id),
+              ...(category.description ? { description: String(category.description).slice(0, 100) } : {}),
+            })),
+          }]
+          : [{ type: 2, style: 1, label: String(panel.settings?.panelButtonLabel || "Ticket erstellen").slice(0, 80), custom_id: `wolf-ticket:create:${panel.panel_id}` }];
         const messageBody = JSON.stringify({
-          content: `🎫 **${panel.name}**\nBenötigst du Hilfe? Klicke auf den Button, um ein privates Ticket zu öffnen.`,
+          content: `🎫 **${panel.settings?.panelTitle || panel.name}**\n${panel.settings?.panelDescription || "Benötigst du Hilfe? Klicke auf den Button, um ein privates Ticket zu öffnen."}`,
           allowed_mentions: { parse: [] },
-          components: [{
-            type: 1,
-            components: [{
-              type: 2,
-              style: 1,
-              label: "Ticket erstellen",
-              custom_id: `wolf-ticket:create:${panel.panel_id}`,
-            }],
-          }],
+          components: [{ type: 1, components: categoryMenu }],
         });
         const sendPanelMessage = (method, messageId = null) => fetch(
           `${messagesUrl}${messageId ? `/${encodeURIComponent(messageId)}` : ""}`,
@@ -299,7 +454,17 @@ export async function POST({ request, params }) {
       }
     }
 
-    if (isAutosave) return Response.json({ ok: true, panel, published: action === "publish_panel" });
+    if (isAutosave || action === "save_panel_config") return Response.json({
+      ok: true,
+      panel,
+      published: action === "publish_panel",
+      ticketSettings: {
+        transcriptChannelId,
+        ratingsEnabled,
+        ratingQuestion: ratingQuestion || "Wie zufrieden bist du mit unserem Support?",
+        ratingChannelId,
+      },
+    });
 
     const language = (await getUserPreferences(access.session.user.id)).language;
     await createUserNotification(

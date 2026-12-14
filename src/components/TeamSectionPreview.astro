@@ -29,11 +29,6 @@ const weekDays = weekdays.map((label, index) => {
 });
 const weekTitle = `${weekStart.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} – ${new Date(weekStart.getTime() + 6 * 86400000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })}`;
 const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padStart(2, "0")}:00`);
-const sampleDocuments = [
-  { title: "Team-Regeln", category: "Regeln & Rechte", icon: "⚖" },
-  { title: "Abwesenheitsrichtlinie", category: "Teamabläufe", icon: "◷" },
-  { title: "Moderationsabläufe", category: "Moderation", icon: "⌁" },
-];
 ---
 
 <main
@@ -82,16 +77,12 @@ const sampleDocuments = [
         </div>
         <section class="preview-card complaint-card">
           <header class="preview-card-heading"><div><h2>Kummerkasten</h2><p>Teile ein Anliegen vertraulich mit der Teamleitung.</p></div><span class="preview-icon">▣</span></header>
-          <div class="choice-list">
-            <div class="choice-card selected"><strong>♙ Anonym</strong><small>Dein Name wird in der Vorschau nicht angezeigt.</small></div>
-            <div class="choice-card"><strong>♧ Mit meinem Namen</strong><small>Die Teamleitung kann dir direkt antworten.</small></div>
-          </div>
-          <div class="form-preview">
-            <label for="complaint-preview">Anliegen</label><textarea id="complaint-preview" placeholder="Beschreibe dein Anliegen so genau wie nötig …" disabled></textarea>
-            <label>Bilder</label><button type="button" class="preview-secondary" disabled>＋ Bilder auswählen</button><small class="field-help">PNG, JPEG oder WebP · höchstens 5 Bilder</small>
-            <label for="complaint-preview-team">Team auswählen</label><select id="complaint-preview-team" disabled><option>Dieses Team</option></select>
-            <button type="button" class="preview-primary" disabled>Anliegen absenden</button>
-          </div>
+          <form class="form-preview" data-complaint-form>
+            <label><input type="checkbox" name="anonymous" checked /> Anonym einreichen</label>
+            <label for="complaint-preview">Anliegen</label><textarea id="complaint-preview" name="body" minlength="10" maxlength="10000" placeholder="Beschreibe dein Anliegen so genau wie nötig …" required></textarea>
+            <button type="submit" class="preview-primary">Anliegen absenden</button>
+            <p class="form-status" data-complaint-status role="status" aria-live="polite"></p>
+          </form>
           <p class="privacy-note">Anonyme Anliegen zeigen der Teamleitung nicht deinen Namen. Der Serverbesitzer kann alle Anliegen einsehen.</p>
         </section>
         <aside class="mine-aside">
@@ -108,19 +99,18 @@ const sampleDocuments = [
         </aside>
       </div>
     </>
-  ) : section === "posteingang" ? (
+  ) : section === "posteingang" || section === "kummerkasten" ? (
     <>
       <header class="preview-heading">
-        <div><p class="preview-eyebrow">{guild.name} · TEAMARBEIT</p><h1>Posteingang</h1><p>Hier landen Anfragen, die auf eine Entscheidung des Teams warten.</p></div>
-        <span class="preview-badge">Teilweise aktiv</span>
+        <div><p class="preview-eyebrow">{guild.name} · TEAMARBEIT</p><h1>Kummerkasten</h1><p>Hier landen vertrauliche Anliegen der Teammitglieder.</p></div>
       </header>
       <div class="inbox-notice"><span>ⓘ</span> Was du siehst, hängt von deinen Discord-Rollen und den aktiven Modulen ab.</div>
       <div class="inbox-stats">
-        <article class="inbox-stat active"><span>▣ Alle</span><strong data-inbox-total>0</strong></article>
-        <article class="inbox-stat"><span>◷ Offen</span><strong data-inbox-pending>0</strong></article>
-        <article class="inbox-stat done"><span>✓ Erledigt</span><strong data-inbox-done>0</strong></article>
+        <article class="inbox-stat active"><span>▣ Alle Anliegen</span><strong data-workspace-total>0</strong></article>
+        <article class="inbox-stat"><span>◷ Offen</span><strong data-workspace-open>0</strong></article>
+        <article class="inbox-stat done"><span>✓ Erledigt</span><strong data-workspace-done>0</strong></article>
       </div>
-      <section class="preview-card inbox-list" data-inbox-list><div class="table-empty">Posteingang wird geladen …</div></section>
+      <section class="preview-card inbox-list" data-workspace-list><div class="table-empty">Anliegen werden geladen …</div></section>
     </>
   ) : section === "ausschreibungen" ? (
     <>
@@ -200,7 +190,7 @@ const sampleDocuments = [
     <>
       <header class="calendar-heading">
         <div><p class="preview-eyebrow">{guild.name} · TEAMPLANUNG</p><h1>{weekTitle}</h1></div>
-        <div class="calendar-actions"><button type="button" class="preview-secondary" disabled>＋ Neu</button><button type="button" class="preview-secondary" disabled aria-label="Kalendereinstellungen">⚙</button><span class="preview-badge">UI-Vorschau</span></div>
+        <div class="calendar-actions">{canLead ? <button type="button" class="preview-primary" data-open-workspace-form>＋ Neu</button> : null}</div>
       </header>
       <div class="calendar-toolbar"><div><button type="button" disabled>Heute</button><button type="button" disabled>‹</button><button type="button" disabled>›</button></div><div><input type="search" placeholder="Termine durchsuchen" disabled /><select disabled><option>Alle Arten</option></select><select disabled><option>Woche</option></select></div></div>
       <section class="calendar-board" aria-label="Wochenkalender">
@@ -213,52 +203,40 @@ const sampleDocuments = [
           </>
         ))}
       </section>
+      <section class="preview-card workspace-list" data-workspace-list><p class="table-empty">Termine werden geladen …</p></section>
     </>
   ) : section === "dokumente" ? (
     <>
+      <a class="document-back-link" href={`/team-dashboard/${guild.id}`}><span aria-hidden="true">←</span> Zurück zum Team-Dashboard</a>
       <header class="preview-heading">
         <div><p class="preview-eyebrow">{guild.name} · WISSEN</p><h1>Dokumente</h1><p>Teamregeln, Leitfäden und wichtige Informationen an einem Ort.</p></div>
-        <div class="heading-actions"><span class="preview-badge">UI-Vorschau</span><button type="button" class="preview-primary" disabled>＋ Neues Dokument</button></div>
+        <div class="heading-actions">{canLead ? <button type="button" class="preview-primary" data-open-workspace-form>＋ Neues Dokument</button> : null}</div>
       </header>
-      <div class="documents-layout">
-        <aside class="preview-card documents-sidebar">
-          <label class="search-preview"><span>⌕</span><input type="search" placeholder="Titel oder Tag suchen …" disabled /></label>
-          <button type="button" class="preview-primary" disabled>＋ Neues Dokument</button>
-          <strong class="side-label">Favoriten</strong>
-          {sampleDocuments.map((document) => <div class="document-nav-item"><span>{document.icon}</span>{document.title}<b>★</b></div>)}
-          <strong class="side-label">Ordner</strong><div class="folder-item">▸ Regeln & Rechte</div><div class="folder-item">▸ Teamabläufe</div>
-        </aside>
-        <div class="documents-content">
-          <section class="preview-card document-list">
-            <header class="preview-card-heading"><div><h2>Favoriten</h2><p>Häufig benötigte Teamdokumente</p></div><span class="small-count">3</span></header>
-            {sampleDocuments.map((document) => <article class="document-row"><span class="document-symbol">{document.icon}</span><div><strong>{document.title}</strong><small>Ordner · {document.category}</small></div><span class="document-meta">Vorschau</span><span class="favorite-star">★</span></article>)}
-          </section>
-          <section class="preview-card document-list">
-            <header class="preview-card-heading"><div><h2>Alle Dokumente</h2><p>Beispielinhalte – werden später mit dem Team verbunden.</p></div><span class="small-count">3</span></header>
-            {sampleDocuments.map((document) => <article class="document-row"><span class="document-symbol">{document.icon}</span><div><strong>{document.title}</strong><small>Ordner · {document.category}</small></div><span class="document-meta">Vorschau</span><span class="favorite-star">☆</span></article>)}
-          </section>
-        </div>
-      </div>
+      <section class="preview-card workspace-list" data-workspace-list><p class="table-empty">Dokumente werden geladen …</p></section>
     </>
   ) : section === "nutzerliste" ? (
     <>
       <header class="preview-heading">
         <div><p class="preview-eyebrow">{guild.name} · NUTZERVERWALTUNG</p><h1>Nutzerliste</h1><p>Mitglieder, Rollen und Teamzugehörigkeit übersichtlich verwalten.</p></div>
-        <span class="preview-badge">UI-Vorschau</span>
+        <span class="preview-badge">Live</span>
       </header>
-      <div class="list-stats"><article><span>♙ Alle Nutzer</span><strong>0</strong></article><article><span>● Neu (7 Tage)</span><strong>0</strong></article><article><span>♧ Im Team</span><strong>0</strong></article></div>
-      <div class="list-toolbar"><label class="search-preview"><span>⌕</span><input type="search" placeholder="Name, ID oder Ingame-Name" disabled /></label><select disabled><option>Alle Rollen</option></select></div>
-      <section class="preview-card table-card"><div class="table-head"><span>NUTZER ↕</span><span>BEIGETRETEN AM ↕</span><span>ROLLE ↕</span><span></span></div><div class="table-empty">Mitglieder werden hier angezeigt, sobald die Nutzerliste verbunden ist.</div></section>
+      <div class="list-toolbar"><label class="search-preview"><span>⌕</span><input type="search" placeholder="Name oder Discord-ID suchen" data-member-search /></label></div>
+      <section class="preview-card table-card" data-member-list><div class="table-empty">Mitglieder werden geladen …</div></section>
     </>
   ) : section === "faelle" ? (
     <>
       <header class="preview-heading">
         <div><p class="preview-eyebrow">NUTZER / FÄLLE</p><h1>Fälle</h1><p>Support- und Moderationsfälle im Überblick.</p></div>
-        <span class="preview-badge">UI-Vorschau</span>
+        {canLead ? <button type="button" class="preview-primary" data-open-workspace-form>＋ Eintrag erstellen</button> : null}
       </header>
       <div class="list-stats case-stats"><article><span>▣ Alle Fälle</span><strong>0</strong></article><article><span>♧ Support-Fälle</span><strong>0</strong></article><article><span>▤ Ticket-Fälle</span><strong>0</strong></article><article><span>⚑ Mod-Fälle</span><strong>0</strong></article></div>
       <div class="list-toolbar"><label class="search-preview"><span>⌕</span><input type="search" placeholder="Case-ID suchen" disabled /></label><select disabled><option>Gesamter Zeitraum</option></select></div>
-      <section class="preview-card table-card"><div class="table-head cases-table-head"><span>ART ↕</span><span>CASE ↕</span><span>NUTZER</span><span>BEARBEITER</span><span>ERSTELLT ↕</span></div><div class="table-empty">Noch keine Fälle vorhanden.</div></section>
+      <section class="preview-card workspace-list" data-workspace-list><div class="table-empty">Fälle werden geladen …</div></section>
+    </>
+  ) : ["widersprueche", "meldungen"].includes(section) ? (
+    <>
+      <header class="preview-heading"><div><p class="preview-eyebrow">{guild.name} · NUTZERVERWALTUNG</p><h1>{title}</h1><p>Einträge zentral erfassen und den Bearbeitungsstand verfolgen.</p></div>{canLead ? <button type="button" class="preview-primary" data-open-workspace-form>＋ Eintrag erstellen</button> : null}</header>
+      <section class="preview-card workspace-list" data-workspace-list><p class="table-empty">Einträge werden geladen …</p></section>
     </>
   ) : (
     <>
@@ -281,7 +259,7 @@ const sampleDocuments = [
   const isAdmin = page?.dataset.isAdmin === "true";
   const featureEnabled = page?.dataset.featureEnabled === "true";
 
-  if (page && api && (section === "meins" || section === "posteingang" ||
+  if (page && api && (section === "meins" || section === "posteingang" || section === "kummerkasten" || section === "kalender" || section === "dokumente" || section === "nutzerliste" || section === "faelle" || section === "widersprueche" || section === "meldungen" ||
     (section === "ausschreibungen" && featureEnabled) ||
     (section === "eingang" && canReviewApplications && featureEnabled))) {
     const request = async (action, payload) => {
@@ -355,6 +333,94 @@ const sampleDocuments = [
           ));
           if (absence.review_note) item.append(createText("small", "review-note", `Rückmeldung: ${absence.review_note}`));
           list.append(item);
+        }
+        const complaintForm = page.querySelector("[data-complaint-form]");
+        const complaintStatus = page.querySelector("[data-complaint-status]");
+        if (complaintForm) {
+          complaintForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            complaintStatus.textContent = "";
+            const formData = new FormData(complaintForm);
+            try {
+              await request("workspace_create", { itemType: "complaint", isAnonymous: formData.has("anonymous"), body: formData.get("body") });
+              complaintForm.reset();
+              complaintStatus.textContent = "Dein Anliegen wurde eingereicht.";
+            } catch (error) { complaintStatus.textContent = error.message; }
+          });
+        }
+      } else if (["posteingang", "kummerkasten", "kalender", "dokumente", "faelle", "widersprueche", "meldungen", "nutzerliste"].includes(section)) {
+        const items = data.workspaceItems || [];
+        const typeBySection = { posteingang: "complaint", kummerkasten: "complaint", kalender: "calendar", dokumente: "document", faelle: "case", widersprueche: "appeal", meldungen: "report" };
+        const itemType = typeBySection[section];
+        const list = page.querySelector("[data-workspace-list]");
+        if (list) {
+          const visible = items.filter((item) => item.item_type === itemType);
+          const openCount = visible.filter((item) => !["resolved", "published", "cancelled"].includes(item.status)).length;
+          const total = page.querySelector("[data-workspace-total]"); if (total) total.textContent = String(visible.length);
+          const open = page.querySelector("[data-workspace-open]"); if (open) open.textContent = String(openCount);
+          const done = page.querySelector("[data-workspace-done]"); if (done) done.textContent = String(visible.length - openCount);
+          list.replaceChildren();
+          if (!visible.length) list.append(createText("p", "table-empty", section === "kummerkasten" || section === "posteingang" ? "Noch keine Anliegen vorhanden." : section === "kalender" ? "Noch keine Termine geplant." : section === "dokumente" ? "Noch keine Dokumente erstellt." : "Noch keine Einträge vorhanden."));
+          for (const item of visible) {
+            const row = createText("article", "absence-request workspace-item");
+            const details = createText("div", "absence-request-details");
+            const author = item.item_type === "complaint" ? (item.is_anonymous ? "Anonym" : (data.guildMembers || []).find((member) => member.userId === item.created_by)?.username || "Teammitglied") : "";
+            details.append(createText("strong", "", [author, item.title].filter(Boolean).join(" · ")));
+            if (item.start_at) details.append(createText("small", "", `${new Date(item.start_at).toLocaleString("de-DE")} – ${new Date(item.end_at).toLocaleString("de-DE")}`));
+            details.append(createText("p", "", item.body || ""));
+            row.append(details, createText("span", `request-status status-${item.status}`, item.status));
+            if (canLead) {
+              const actions = createText("div", "inbox-request-actions");
+              const stateButton = createText("button", "preview-secondary", item.status === "resolved" ? "Wieder öffnen" : "Erledigen");
+              stateButton.type = "button";
+              stateButton.onclick = async () => { await request("workspace_update", { itemId: item.workspace_item_id, status: item.status === "resolved" ? "open" : "resolved" }); await loadAndRender(); };
+              const deleteButton = createText("button", "preview-secondary", "Löschen");
+              deleteButton.type = "button";
+              deleteButton.onclick = async () => { if (confirm("Diesen Eintrag löschen?")) { await request("workspace_delete", { itemId: item.workspace_item_id }); await loadAndRender(); } };
+              actions.append(stateButton, deleteButton); row.append(actions);
+            }
+            list.append(row);
+          }
+        }
+        const membersList = page.querySelector("[data-member-list]");
+        if (membersList) {
+          const search = page.querySelector("[data-member-search]");
+          const renderMembers = () => {
+            membersList.replaceChildren();
+            const members = (data.guildMembers || []).filter((member) => `${member.username} ${member.userId}`.toLowerCase().includes(search.value.toLowerCase()));
+            if (!members.length) membersList.append(createText("p", "table-empty", "Keine Mitglieder gefunden."));
+            for (const member of members) {
+              const row = createText("article", "absence-request");
+              row.append(createText("strong", "", member.username), createText("small", "", member.userId), createText("span", "", member.roles.map((id) => data.roles?.find((role) => role.id === id)?.name).filter(Boolean).join(", ") || "Keine Rollen"));
+              membersList.append(row);
+            }
+          };
+          search.oninput = renderMembers; renderMembers();
+        }
+        const openButton = page.querySelector("[data-open-workspace-form]");
+        if (openButton && canLead) {
+          openButton.onclick = () => {
+            const old = page.querySelector("[data-workspace-create-form]");
+            if (old) { old.remove(); return; }
+            const form = document.createElement("form"); form.className = "preview-card form-preview workspace-create-form"; form.dataset.workspaceCreateForm = "";
+            const titleInput = document.createElement("input"); titleInput.name = "title"; titleInput.placeholder = "Titel"; titleInput.maxLength = 160; titleInput.required = true;
+            const bodyInput = document.createElement("textarea"); bodyInput.name = "body"; bodyInput.placeholder = "Beschreibung"; bodyInput.maxLength = 10000;
+            form.append(createText("label", "", "Titel"), titleInput);
+            if (section === "kalender") {
+              const start = document.createElement("input"); start.type = "datetime-local"; start.name = "startAt"; start.required = true;
+              const end = document.createElement("input"); end.type = "datetime-local"; end.name = "endAt"; end.required = true;
+              form.append(createText("label", "", "Beginn"), start, createText("label", "", "Ende"), end);
+            }
+            form.append(createText("label", "", "Details"), bodyInput);
+            const submit = createText("button", "preview-primary", "Speichern"); submit.type = "submit";
+            const output = createText("p", "form-status", ""); output.setAttribute("role", "status");
+            form.append(submit, output); page.querySelector(".preview-heading, .calendar-heading")?.after(form);
+            form.onsubmit = async (event) => {
+              event.preventDefault(); const values = new FormData(form); output.textContent = "";
+              try { await request("workspace_create", { itemType, title: values.get("title"), body: values.get("body"), startAt: values.get("startAt"), endAt: values.get("endAt") }); await loadAndRender(); form.remove(); }
+              catch (error) { output.textContent = error.message; }
+            };
+          };
         }
       } else if (section === "posteingang") {
         const list = page.querySelector("[data-inbox-list]");
@@ -786,6 +852,16 @@ const sampleDocuments = [
 </script>
 
 <style>
+  :global(.document-back-link) { display: inline-flex; width: fit-content; align-items: center; gap: 8px; margin: 0 0 -7px; color: #a9a4c7; font-size: 11px; font-weight: 600; text-decoration: none; transition: color .16s ease; }
+  :global(.document-back-link:hover) { color: #b7adff; }
+  :global(.document-back-link span) { display: grid; width: 25px; height: 25px; place-items: center; border: 1px solid #ffffff18; border-radius: 7px; background: #191a21; font-size: 15px; }
+  :global(.workspace-create-form) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 12px; padding: 18px; }
+  :global(.workspace-create-form label) { grid-column: 1 / -1; margin: 0 0 -8px; color: #c9c8d2; font-size: 11px; font-weight: 650; }
+  :global(.workspace-create-form input), :global(.workspace-create-form textarea) { width: 100%; min-width: 0; min-height: 39px; padding: 10px 12px; border: 1px solid #ffffff1c; border-radius: 7px; outline: none; color: #e8e7ee; background: #101116; font: inherit; font-size: 12px; transition: border-color .16s ease, box-shadow .16s ease; }
+  :global(.workspace-create-form input:focus), :global(.workspace-create-form textarea:focus) { border-color: #796af0; box-shadow: 0 0 0 3px #796af022; }
+  :global(.workspace-create-form textarea) { grid-column: 1 / -1; min-height: 95px; resize: vertical; }
+  :global(.workspace-create-form button) { grid-column: 1 / -1; justify-self: end; min-width: 120px; cursor: pointer; }
+  :global(.workspace-create-form .form-status) { grid-column: 1 / -1; }
   .preview-page { display: grid; gap: 18px; max-width: 1500px; margin: 0 auto; color: #e8e8ed; }
   .preview-heading, .calendar-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
   .preview-eyebrow { margin: 0 0 7px; color: #9c8bff; font-size: 10px; font-weight: 700; letter-spacing: .13em; }
@@ -820,6 +896,14 @@ const sampleDocuments = [
   .preview-primary:disabled, .preview-secondary:disabled { opacity: .65; cursor: wait; }
   .form-status { min-height: 14px; margin: 0; color: #bcb4ff; font-size: 11px; line-height: 1.5; }
   .absence-requests { border-top: 1px solid #ffffff12; }
+  .absence-requests .absence-request { position: relative; align-items: flex-start; margin: 12px; padding: 15px 16px; border: 1px solid #ffffff16; border-radius: 9px; background: linear-gradient(135deg, #1a1b23 0%, #16171d 100%); transition: border-color .16s ease, background .16s ease, transform .16s ease; }
+  .absence-requests .absence-request:hover { transform: translateY(-1px); border-color: #786af055; background: linear-gradient(135deg, #201e2b 0%, #181920 100%); }
+  .absence-requests .absence-request:last-child { border-bottom: 1px solid #ffffff16; }
+  .absence-requests .absence-request-details { gap: 7px; }
+  .absence-requests .absence-request-details strong { font-size: 13px; letter-spacing: -.01em; }
+  .absence-requests .absence-request-details p { display: flex; align-items: center; gap: 7px; color: #aeb0bc; font-size: 11px; }
+  .absence-requests .absence-request-details p::before { width: 5px; height: 5px; flex: 0 0 5px; border-radius: 50%; background: #8174ff; content: ""; }
+  .absence-requests .request-status { margin-left: auto; padding: 5px 9px; border: 1px solid #ffffff10; border-radius: 999px; font-size: 10px; font-weight: 650; }
   .absence-request, .inbox-request { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 13px 18px; border-bottom: 1px solid #ffffff10; }
   .absence-request:last-child, .inbox-request:last-child { border-bottom: 0; }
   .absence-request-details, .inbox-request-details { display: grid; gap: 5px; min-width: 0; }

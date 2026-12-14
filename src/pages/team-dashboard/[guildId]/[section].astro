@@ -1,6 +1,7 @@
 ---
 import TeamDashboardLayout from "../../../components/TeamDashboardLayout.astro";
 import TeamSectionPreview from "../../../components/TeamSectionPreview.astro";
+import TeamDocumentsPage from "../../../components/TeamDocumentsPage.astro";
 import {
   fetchBotGuildMember,
   fetchBotRoles,
@@ -23,6 +24,7 @@ if (!session) return Astro.redirect("/api/auth/login");
 const { guildId, section } = Astro.params;
 if (!/^\d{17,20}$/.test(guildId || "")) return new Response("Ungültiger Server.", { status: 404 });
 if (section === "bewerbungen") return Astro.redirect(`/team-dashboard/${guildId}/ausschreibungen`, 302);
+if (section === "posteingang") return Astro.redirect(`/team-dashboard/${guildId}/kummerkasten`, 302);
 
 const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
 const botGuild = manageableGuild || (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
@@ -69,7 +71,7 @@ const pendingCount = probationRows.filter((row) =>
 const pageTitles = {
   dashboard: "Dashboard",
   meins: "Meins",
-  posteingang: "Posteingang",
+  posteingang: "Kummerkasten",
   kalender: "Kalender",
   dokumente: "Dokumente",
   team: "Teamliste",
@@ -88,6 +90,9 @@ const pageTitles = {
 const title = pageTitles[section] || "Team";
 ---
 
+{section === "dokumente" ? (
+  <TeamDocumentsPage guild={guild} canLead={canLead} />
+) : (
 <TeamDashboardLayout
   user={session.user}
   guild={guild}
@@ -167,6 +172,7 @@ const title = pageTitles[section] || "Team";
     />
   )}
 </TeamDashboardLayout>
+)}
 
 {section === "probezeiten" ? (
   <script define:vars={{ roleNames: Object.fromEntries(roles.map((role) => [role.id, role.name])) }}>

@@ -1,0 +1,385 @@
+---
+import DashboardLayout from "../../../../components/DashboardLayout.astro";
+import CustomSelect from "../../../../components/CustomSelect.astro";
+import { fetchBotGuildChannels, fetchBotRoles, readDashboardSession } from "../../../../lib/server/auth.mjs";
+import { getGuildSettings, getGuildTicketPanels, getGuildTicketRatingSettings, getUnreadNotificationCount, getUserPreferences, hasBotJoinedGuild } from "../../../../lib/server/db.mjs";
+
+export const prerender = false;
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId, panelId } = Astro.params;
+const guild = session.guilds.find((entry) => entry.id === guildId);
+if (!guild) return Astro.redirect("/dashboard");
+const panelRow = (await getGuildTicketPanels(guildId)).find((item) => item.panel_id === panelId);
+if (!panelRow) return new Response("Ticket-Panel nicht gefunden.", { status: 404 });
+const panelSettings = (() => { try { return JSON.parse(panelRow.settings_json || "{}"); } catch { return {}; } })();
+const [preferences, notificationCount, guildSettings, ratingSettings, botIsInGuild] = await Promise.all([
+  getUserPreferences(session.user.id), getUnreadNotificationCount(session.user.id), getGuildSettings(guildId),
+  getGuildTicketRatingSettings(guildId), hasBotJoinedGuild(guildId),
+]);
+const [channels, roles] = botIsInGuild ? await Promise.all([fetchBotGuildChannels(guildId), fetchBotRoles(guildId)]) : [[], []];
+const textChannels = channels.filter((channel) => channel.type === 0 || channel.type === 5);
+const categories = channels.filter((channel) => channel.type === 4);
+const panelChannelName = textChannels.find((channel) => channel.id === panelRow.panel_channel_id)?.name || "Kanal nicht verfügbar";
+const checked = (name, fallback = false) => (panelSettings[name] ?? fallback) ? "checked" : undefined;
+const value = (name, fallback = "") => panelSettings[name] ?? fallback;
+---
+
+<DashboardLayout user={session.user} guild={guild} activeSection="ticket" preferences={preferences} notificationCount={notificationCount} title={`${panelRow.name} · Tickets · ${guild.name}`}>
+  <main class="editor-page">
+    <a class="back-link" href={`/dashboard/${guildId}/ticket`}>← Zurück zu den Ticket-Panels</a>
+    <form class="panel-card" data-panel-form data-list-url={`/dashboard/${guildId}/ticket`} action={`/api/dashboard/${guildId}`} method="POST">
+      <input type="hidden" name="settings_section" value="ticket" />
+      <input type="hidden" name="ticket_action" value="save_panel_config" data-action />
+      <input type="hidden" name="panel_id" value={panelRow.panel_id} />
+      <input type="hidden" name="category_id" value={panelRow.category_id || ""} />
+      <input type="hidden" name="support_role_id" value={panelRow.support_role_id || ""} />
+      <input type="hidden" name="panel_settings" data-panel-settings value="{}" />
+      <input type="hidden" name="panel_categories" data-categories value={JSON.stringify(Array.isArray(panelSettings.categories) ? panelSettings.categories : [])} />
+      <input type="hidden" name="panel_snippets" data-snippets value={JSON.stringify(Array.isArray(panelSettings.snippets) ? panelSettings.snippets : [])} />
+      <input type="hidden" name="ratings_enabled" value={ratingSettings.enabled ? "true" : "false"} />
+      <input type="hidden" name="rating_question" value={ratingSettings.question} />
+      <input type="hidden" name="rating_channel_id" value={ratingSettings.channel_id || ""} />
+      <input type="hidden" name="transcript_channel_id" value={guildSettings.ticket_transcript_channel_id || ""} />
+      <input type="hidden" name="transcripts_enabled" value={guildSettings.ticket_transcripts_enabled === false ? "false" : "true"} />
+      <header class="panel-header">
+        <div><h1>Ticket-Panel</h1><span class="panel-badge">{panelRow.name}</span></div>
+        <button type="button" class="delete-button" title="Panel löschen" aria-label="Panel löschen">▤</button>
+      </header>
+      <div class="panel-identity">
+        <label><strong>Name <i>*</i></strong><small>Name, wie das Panel heißen soll</small><input name="panel_name" maxlength="50" required value={panelRow.name} /></label>
+        <label><strong>Kanal <i>*</i></strong><small>Kanal, wo die Panel-Nachricht gesendet wird.</small>
+          <CustomSelect id="panel-channel" name="panel_channel_id" options={textChannels.map((channel) => ({ value: channel.id, label: `# ${channel.name}` }))} value={panelRow.panel_channel_id || ""} placeholder="Kanal auswählen" emptyMessage="Keine Textkanäle verfügbar" required />
+        </label>
+      </div>
+      <div class="panel-publish"><span data-status role="status">Änderungen werden automatisch gespeichert.</span><button type="button" class="primary" data-save>Änderungen speichern</button><button type="button" class="primary" data-publish>♧  Panel senden</button></div>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="general">⚙  Allgemeines</button><button type="button" class="tab" data-tab="messages">▤  Nachrichten</button><button type="button" class="tab" data-tab="categories">▱  Kategorien</button><button type="button" class="tab" data-tab="snippets">▢  Textbausteine</button><button type="button" class="tab" data-tab="flows">♧  Abläufe</button>
+      </nav>
+      <section class="tab-content active" data-content="general">
+        <article class="settings-card"><header><h2>Ticket erstellen</h2><p>Was gilt, wenn jemand über dieses Panel ein Ticket öffnet.</p></header><div class="settings-grid">
+          <label><strong>Offene Tickets pro Nutzer</strong><small>0 = kein Limit</small><input type="number" min="0" max="100" data-setting="openTicketsPerUser" value={value("openTicketsPerUser", 0)} /></label>
+          <label class="toggle"><span><strong>Team markieren</strong><small>Das Team wird markiert, sobald ein Ticket geöffnet wird.</small></span><input type="checkbox" data-setting="tagTeam" checked={checked("tagTeam", true)} /></label>
+          <label class="wide"><strong>Name des Ticket-Kanals</strong><small>Platzhalter werden beim Erstellen ersetzt.</small><input data-setting="channelNameTemplate" value={value("channelNameTemplate", "%PREFIX%-%USER_ID%")} /><small>%CASEID%　%TICKET_NUMBER%　%PREFIX%　%USERNAME%　%USER_ID%　%USER_NICK_NAME%　%DISPLAY_NAME%　%EMOTE%</small></label>
+          <label class="toggle wide"><span><strong>Auslastung im Panel anzeigen</strong><small>Zeigt, wie viele Tickets in den Kategorien gerade offen sind.</small></span><input type="checkbox" data-setting="showCapacity" checked={checked("showCapacity", true)} /></label>
+        </div></article>
+        <article class="settings-card"><header><h2>Im Ticket</h2><p>Was Ersteller und Team in einem offenen Ticket dürfen.</p></header><div class="settings-grid">
+          <label class="toggle"><span><strong>Nur das Team darf schließen</strong><small>Der Ersteller kann sein Ticket dann nicht selbst schließen.</small></span><input type="checkbox" data-setting="teamOnlyClose" checked={checked("teamOnlyClose")} /></label>
+          <label class="toggle"><span><strong>Schließanfrage nur nach Übernahme</strong><small>Eine Schließanfrage ist erst möglich, wenn ein Teammitglied das Ticket übernommen hat.</small></span><input type="checkbox" data-setting="closeRequestAfterClaim" checked={checked("closeRequestAfterClaim", true)} /></label>
+          <label class="toggle"><span><strong>Ersteller dürfen Personen hinzufügen</strong><small>Teammitglieder bestätigen jede Anfrage.</small></span><input type="checkbox" data-setting="allowCreatorAddMembers" checked={checked("allowCreatorAddMembers", true)} /></label>
+          <label><strong>Wenn der Ersteller den Server verlässt</strong><small>Was mit dem Ticket passiert.</small><select data-setting="creatorLeaveAction"><option value="notice" selected={value("creatorLeaveAction", "notice") === "notice"}>Hinweis im Ticket senden</option><option value="close" selected={value("creatorLeaveAction") === "close"}>Ticket schließen</option><option value="keep" selected={value("creatorLeaveAction") === "keep"}>Ticket geöffnet lassen</option></select></label>
+        </div></article>
+        <article class="settings-card"><header><h2>Öffnungszeiten</h2><p>Wann dein Team erreichbar ist.</p></header><div class="opening-note">◷　<strong>Zeitzone: Europe/Berlin</strong><br />Tickets können weiterhin jederzeit geöffnet werden. Öffnungszeiten steuern die Hinweise und Erinnerungen.</div><button type="button" class="secondary" data-add-hours>＋ Zeitraum hinzufügen</button><div data-hours-list></div></article>
+        <article class="settings-card shared-ticket-settings"><header><span class="settings-kicker">SERVERWEITE EINSTELLUNGEN</span><h2>Transcript-Archiv & Bewertungen</h2><p>Diese Einstellungen gelten für den gesamten Server und sind hier zentral erreichbar.</p></header><div class="settings-grid"><label><strong>Transcript-Archiv-Kanal</strong><small>Hier werden geschlossene Tickets archiviert.</small><CustomSelect id="transcript-channel" name="transcript_channel_pick" options={textChannels.map((channel) => ({ value: channel.id, label: `# ${channel.name}` }))} value={guildSettings.ticket_transcript_channel_id || ""} placeholder="Kanal auswählen" emptyMessage="Keine Textkanäle verfügbar" /></label><label><strong>Bewertungsfrage</strong><small>Diese Frage wird dem Ticket-Ersteller angezeigt.</small><input data-rating-question value={ratingSettings.question} maxlength="200" /></label><label><strong>Bewertungskanal</strong><small>Zielkanal für abgegebene Bewertungen.</small><CustomSelect id="rating-channel" name="rating_channel_pick" options={textChannels.map((channel) => ({ value: channel.id, label: `# ${channel.name}` }))} value={ratingSettings.channel_id || ""} placeholder="Kanal auswählen" emptyMessage="Keine Textkanäle verfügbar" /></label></div></article>
+      </section>
+      <section class="tab-content" data-content="messages"><article class="settings-card"><header><h2>Nachrichten</h2><p>Texte des Panels und der ersten Ticket-Nachricht.</p></header><div class="settings-grid"><label><strong>Panel-Titel</strong><input data-setting="panelTitle" value={value("panelTitle", panelRow.name)} /></label><label><strong>Button-Beschriftung</strong><input data-setting="panelButtonLabel" value={value("panelButtonLabel", "Ticket erstellen")} /></label><label class="wide"><strong>Panel-Beschreibung</strong><textarea data-setting="panelDescription">{value("panelDescription", "Benötigst du Hilfe? Klicke auf den Button, um ein privates Ticket zu öffnen.")}</textarea></label><label class="wide"><strong>Begrüßung im Ticket</strong><textarea data-setting="ticketWelcomeMessage">{value("ticketWelcomeMessage", "Bitte beschreibe dein Anliegen. Das Team antwortet hier.")}</textarea></label></div></article></section>
+      <section class="tab-content" data-content="categories"><article class="settings-card collection-card"><header><div><h2>Kategorien</h2><p>Nutzer wählen beim Öffnen eine Kategorie. Pro Kategorie legst du fest, wer zuständig ist und was abgefragt wird.</p></div><button type="button" class="icon-action" title="Sortierung ändern" aria-label="Sortierung ändern" data-sort-categories>↕</button></header><div class="collection-grid" data-category-list></div></article></section>
+      <section class="tab-content" data-content="snippets"><article class="settings-card collection-card"><header><div><h2>Textbausteine</h2><p>Vorbereitete Antworten auf häufige Fragen. Supporter senden sie in einem Ticket mit <code>/ticket textbaustein</code>.</p></div></header><div class="collection-grid" data-snippet-list></div></article></section>
+      <section class="tab-content" data-content="flows">
+        <article class="settings-card"><header><h2>Inaktive Tickets</h2><p>Was passiert, wenn in einem Ticket längere Zeit niemand schreibt.</p></header><div class="settings-grid flow-grid">
+          <label class="toggle"><span><strong>Ersteller erinnern (Auto-Alert)</strong><small>Ist ein Ticket eine Zeit lang inaktiv, wird sein Ersteller im Ticket markiert.</small></span><input type="checkbox" data-setting="autoAlertEnabled" checked={checked("autoAlertEnabled")} /></label>
+          <label><strong>Nach <i>*</i></strong><small>So lange muss das Ticket inaktiv sein, bevor der Ersteller markiert wird.</small><div class="duration-control"><input type="number" min="1" max="999" data-setting="autoAlertAfterValue" value={value("autoAlertAfterValue", 3)} /><select data-setting="autoAlertAfterUnit"><option value="minute" selected={value("autoAlertAfterUnit", "week") === "minute"}>Minute</option><option value="hour" selected={value("autoAlertAfterUnit", "week") === "hour"}>Stunde</option><option value="day" selected={value("autoAlertAfterUnit", "week") === "day"}>Tag</option><option value="week" selected={value("autoAlertAfterUnit", "week") === "week"}>Woche</option></select></div></label>
+          <label class="toggle flow-inset"><span><strong>Schließen, wenn der Ersteller nicht reagiert</strong><small>Reagiert der Ersteller auch auf die Erinnerung nicht, wird das Ticket geschlossen.</small></span><input type="checkbox" data-setting="closeAfterNoRequesterReply" checked={checked("closeAfterNoRequesterReply")} /></label>
+          <label class="toggle"><span><strong>Inaktive Tickets schließen (Auto-Close)</strong><small>Ist ein Ticket eine Zeit lang inaktiv, wird es automatisch geschlossen.</small></span><input type="checkbox" data-setting="autoCloseEnabled" checked={checked("autoCloseEnabled")} /></label>
+          <label><strong>Nach <i>*</i></strong><small>So lange muss das Ticket inaktiv sein, bevor es geschlossen wird.</small><div class="duration-control"><input type="number" min="1" max="999" data-setting="autoCloseAfterValue" value={value("autoCloseAfterValue", 3)} /><select data-setting="autoCloseAfterUnit"><option value="minute" selected={value("autoCloseAfterUnit", "week") === "minute"}>Minute</option><option value="hour" selected={value("autoCloseAfterUnit", "week") === "hour"}>Stunde</option><option value="day" selected={value("autoCloseAfterUnit", "week") === "day"}>Tag</option><option value="week" selected={value("autoCloseAfterUnit", "week") === "week"}>Woche</option></select></div></label>
+          <label><strong>Kein automatisches Schließen ab Priorität</strong><small>Tickets ab dieser Priorität werden nicht automatisch geschlossen.</small><select data-setting="autoCloseIgnorePriority"><option value="none" selected={value("autoCloseIgnorePriority", "none") === "none"}>Aus</option><option value="low" selected={value("autoCloseIgnorePriority") === "low"}>Niedrig</option><option value="normal" selected={value("autoCloseIgnorePriority") === "normal"}>Normal</option><option value="high" selected={value("autoCloseIgnorePriority") === "high"}>Hoch</option><option value="urgent" selected={value("autoCloseIgnorePriority") === "urgent"}>Dringend</option></select></label>
+          <label class="toggle"><span><strong>Nach bestätigter Schließanfrage schließen</strong><small>Bestätigt der Ersteller eine Schließanfrage, wird das Ticket direkt geschlossen.</small></span><input type="checkbox" data-setting="closeAfterRequestConfirmed" checked={checked("closeAfterRequestConfirmed", true)} /></label>
+        </div></article>
+        <article class="settings-card"><header><h2>Übernahme</h2><p>Wie ein Ticket übernommen wird und was passiert, wenn die Bearbeitung liegen bleibt.</p></header><div class="settings-grid flow-grid">
+          <label class="toggle wide"><span><strong>Beim Schreiben übernehmen (Auto-Claim)</strong><small>Schreibt ein Teammitglied in ein Ticket, das noch niemand übernommen hat, übernimmt es das Ticket automatisch.</small></span><input type="checkbox" data-setting="autoClaimOnReply" checked={checked("autoClaimOnReply")} /></label>
+          <label class="toggle"><span><strong>Teammitglied erinnern (Auto-Team-Alert)</strong><small>Ist ein übernommenes Ticket inaktiv, wird das Teammitglied markiert.</small></span><input type="checkbox" data-setting="autoTeamAlertEnabled" checked={checked("autoTeamAlertEnabled")} /></label>
+          <label><strong>Nach <i>*</i></strong><small>So lange muss das Ticket inaktiv sein, bevor das Teammitglied markiert wird.</small><div class="duration-control"><input type="number" min="1" max="999" data-setting="autoTeamAlertAfterValue" value={value("autoTeamAlertAfterValue", 3)} /><select data-setting="autoTeamAlertAfterUnit"><option value="hour" selected={value("autoTeamAlertAfterUnit", "week") === "hour"}>Stunde</option><option value="day" selected={value("autoTeamAlertAfterUnit") === "day"}>Tag</option><option value="week" selected={value("autoTeamAlertAfterUnit", "week") === "week"}>Woche</option></select></div></label>
+          <label><strong>Zeit bei hoher Priorität</strong><small>Zeit, nach der bei hoher oder dringender Priorität markiert wird. Leer = normale Zeit.</small><div class="duration-control"><input type="number" min="1" max="999" data-setting="highPriorityAlertAfterValue" value={value("highPriorityAlertAfterValue", "")} /><select data-setting="highPriorityAlertAfterUnit"><option value="minute" selected={value("highPriorityAlertAfterUnit", "day") === "minute"}>Minute</option><option value="hour" selected={value("highPriorityAlertAfterUnit", "day") === "hour"}>Stunde</option><option value="day" selected={value("highPriorityAlertAfterUnit", "day") === "day"}>Tag</option></select></div></label>
+          <label class="toggle wide"><span><strong>Inaktive Tickets freigeben (Auto-Unclaim)</strong><small>Ist ein übernommenes Ticket eine Zeit lang inaktiv, wird es ohne Erinnerung wieder freigegeben.</small></span><input type="checkbox" data-setting="autoUnclaimEnabled" checked={checked("autoUnclaimEnabled")} /></label>
+        </div></article>
+        <article class="settings-card"><header><h2>Claim-Kategorie</h2><p>Übernommene Tickets in einer eigenen Discord-Kategorie sammeln.</p></header><div class="settings-grid"><label class="toggle wide"><span><strong>Übernommene Tickets verschieben</strong><small>Sobald ein Teammitglied ein Ticket übernimmt, wird der Kanal in eine andere Kategorie verschoben.</small></span><input type="checkbox" data-setting="moveClaimedTickets" checked={checked("moveClaimedTickets")} /></label><label><strong>Claim-Kategorie</strong><CustomSelect id="claim-category" name="claim_category_pick" options={categories.map((channel) => ({ value: channel.id, label: channel.name }))} value={value("claimCategoryId")} placeholder="Kategorie auswählen" emptyMessage="Keine Kategorien verfügbar" /></label></div></article>
+        <article class="settings-card"><header><h2>Bewertung</h2><p>Rückmeldung der Ersteller, nachdem ein Ticket geschlossen wurde.</p></header><div class="settings-grid"><label class="toggle wide"><span><strong>Bewertungen</strong><small>Nach dem Schließen kann der Ersteller das Ticket bewerten.</small></span><input type="checkbox" data-rating-enabled checked={ratingSettings.enabled} /></label></div><div class="flow-note">Ob der Ersteller zusätzlich ein Formular ausfüllt, legst du pro Kategorie fest (Kategorie → Formular → Bei der Bewertung).</div></article>
+        <article class="settings-card"><header><h2>Logs und Transkripte</h2><p>Was der Bot über Tickets festhält.</p></header><div class="settings-grid"><label class="toggle wide"><span><strong>Aktivitäten protokollieren</strong><small>Änderungen an Tickets, zum Beispiel Öffnen, Übernehmen und Schließen, werden in einen Kanal geschrieben.</small></span><input type="checkbox" data-setting="ticketLogsEnabled" checked={checked("ticketLogsEnabled")} /></label><label class="toggle wide"><span><strong>Transkripte erstellen</strong><small>Nach dem Schließen wird der Verlauf des Tickets als Transcript gespeichert.</small></span><input type="checkbox" data-transcripts-enabled checked={guildSettings.ticket_transcripts_enabled !== false} /></label></div></article>
+      </section>
+    </form>
+    <dialog class="item-dialog" data-category-dialog><form method="dialog"><header><div><span class="settings-kicker">TICKET-KATEGORIE</span><h2 data-category-dialog-title>Kategorie erstellen</h2></div><button value="cancel" class="dialog-close" aria-label="Schließen">×</button></header><label><strong>Name</strong><input maxlength="80" required data-category-name /></label><label><strong>Beschreibung</strong><input maxlength="100" data-category-description /></label><div class="dialog-grid"><label><strong>Discord-Kategorie</strong><CustomSelect id="category-discord-category" name="category_discord_category" options={categories.map((channel) => ({ value: channel.id, label: channel.name }))} placeholder="Kategorie auswählen" emptyMessage="Keine Kategorien verfügbar" /></label><label><strong>Support-Rolle</strong><CustomSelect id="category-support-role" name="category_support_role" options={roles.map((role) => ({ value: role.id, label: role.name }))} placeholder="Rolle auswählen" emptyMessage="Keine Rollen verfügbar" /></label></div><label><strong>Fragen beim Öffnen</strong><small>Eine Frage pro Zeile. Maximal fünf Fragen.</small><textarea rows="5" maxlength="1000" data-category-questions></textarea></label><footer><button type="button" class="secondary" data-category-cancel>Abbrechen</button><button type="button" class="primary" data-category-save>Speichern</button></footer></form></dialog>
+    <dialog class="item-dialog" data-snippet-dialog><form method="dialog"><header><div><span class="settings-kicker">TEXTBAUSTEIN</span><h2 data-snippet-dialog-title>Textbaustein erstellen</h2></div><button value="cancel" class="dialog-close" aria-label="Schließen">×</button></header><label><strong>Name</strong><input maxlength="40" required data-snippet-name placeholder="z. B. Rückfrage" /></label><label><strong>Antwort</strong><small>Der Supporter kann diesen Text direkt im Ticket senden.</small><textarea rows="6" maxlength="1800" required data-snippet-content></textarea></label><footer><button type="button" class="secondary" data-snippet-cancel>Abbrechen</button><button type="button" class="primary" data-snippet-save>Speichern</button></footer></form></dialog>
+  </main>
+</DashboardLayout>
+
+<script>
+  const form = document.querySelector("[data-panel-form]");
+  const status = form?.querySelector("[data-status]");
+  const tabs = [...(form?.querySelectorAll("[data-tab]") || [])];
+  const categoryInput = form?.querySelector("[data-categories]");
+  const snippetInput = form?.querySelector("[data-snippets]");
+  let categories = JSON.parse(categoryInput?.value || "[]");
+  let snippets = JSON.parse(snippetInput?.value || "[]");
+  let editingCategoryId = null;
+  let editingSnippetId = null;
+  const showTab = (name) => {
+    tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
+    form?.querySelectorAll("[data-content]").forEach((panel) => panel.classList.toggle("active", panel.dataset.content === name));
+  };
+  tabs.forEach((tab) => tab.addEventListener("click", () => showTab(tab.dataset.tab)));
+  const makeAction = (label, title, action) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon-action";
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    button.textContent = label;
+    button.addEventListener("click", action);
+    return button;
+  };
+  const renderCollections = () => {
+    const categoryList = form.querySelector("[data-category-list]");
+    const snippetList = form.querySelector("[data-snippet-list]");
+    categoryInput.value = JSON.stringify(categories);
+    snippetInput.value = JSON.stringify(snippets);
+    const makeCreateTile = (label, onClick) => {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "collection-create-tile";
+      const text = document.createElement("span"); text.textContent = label;
+      const plus = document.createElement("span"); plus.className = "create-tile-plus"; plus.textContent = "+";
+      tile.append(text, plus); tile.addEventListener("click", onClick); return tile;
+    };
+    const renderEmpty = (host, icon, title, description, buttonLabel, onClick) => {
+      host.replaceChildren();
+      const empty = document.createElement("div");
+      empty.className = "collection-empty";
+      const symbol = document.createElement("span"); symbol.className = "empty-icon"; symbol.textContent = icon;
+      const heading = document.createElement("strong"); heading.textContent = title;
+      const text = document.createElement("p"); text.textContent = description;
+      const button = document.createElement("button"); button.type = "button"; button.className = "empty-create-button"; button.textContent = `＋  ${buttonLabel}`; button.addEventListener("click", onClick);
+      empty.append(symbol, heading, text, button); host.append(empty);
+    };
+    categoryList.replaceChildren(
+      ...categories.map((category) => {
+        const card = document.createElement("article"); card.className = "collection-item";
+        const text = document.createElement("div");
+        const title = document.createElement("strong"); title.textContent = category.name;
+        const description = document.createElement("small"); description.textContent = category.description || "Keine Beschreibung";
+        text.append(title, description);
+        const edit = makeAction("↗", `Kategorie ${category.name} bearbeiten`, () => openCategoryDialog(category));
+        card.append(text, edit); return card;
+      }),
+      makeCreateTile("Kategorie erstellen", openCategoryDialog),
+    );
+    if (!snippets.length) renderEmpty(snippetList, "▢", "Noch keine Textbausteine", "Textbausteine sind vorbereitete Antworten auf häufige Fragen, die Supporter im Ticket senden.", "Textbaustein erstellen", openSnippetDialog);
+    else {
+      snippetList.replaceChildren(...snippets.map((snippet) => {
+        const card = document.createElement("article"); card.className = "collection-item";
+        const text = document.createElement("div");
+        const title = document.createElement("strong"); title.textContent = snippet.name;
+        const description = document.createElement("small"); description.textContent = snippet.content;
+        text.append(title, description);
+        const edit = makeAction("↗", `Textbaustein ${snippet.name} bearbeiten`, () => openSnippetDialog(snippet));
+        card.append(text, edit); return card;
+      }), makeCreateTile("Textbaustein erstellen", openSnippetDialog));
+    }
+  };
+  const setSelectValue = (id, value) => {
+    const select = document.getElementById(id);
+    const input = select?.querySelector("[data-select-value]");
+    const label = select?.querySelector("[data-select-label]");
+    const option = select?.querySelector(`[data-option-value="${CSS.escape(value || "")}"]`);
+    if (!input || !label) return;
+    input.value = option?.dataset.optionValue || "";
+    label.textContent = option?.textContent?.trim() || label.dataset.placeholder || "";
+    label.classList.toggle("empty", !option);
+    select.querySelectorAll("[role=option]").forEach((item) => item.setAttribute("aria-selected", String(item === option)));
+  };
+  const categoryDialog = document.querySelector("[data-category-dialog]");
+  const snippetDialog = document.querySelector("[data-snippet-dialog]");
+  const openCategoryDialog = (category = null) => {
+    editingCategoryId = category?.id || null;
+    categoryDialog.querySelector("[data-category-dialog-title]").textContent = category ? "Kategorie bearbeiten" : "Kategorie erstellen";
+    categoryDialog.querySelector("[data-category-name]").value = category?.name || "";
+    categoryDialog.querySelector("[data-category-description]").value = category?.description || "";
+    categoryDialog.querySelector("[data-category-questions]").value = (category?.questions || []).join("\n");
+    setSelectValue("category-discord-category", category?.discordCategoryId);
+    setSelectValue("category-support-role", category?.supportRoleId);
+    categoryDialog.showModal();
+  };
+  const openSnippetDialog = (snippet = null) => {
+    editingSnippetId = snippet?.id || null;
+    snippetDialog.querySelector("[data-snippet-dialog-title]").textContent = snippet ? "Textbaustein bearbeiten" : "Textbaustein erstellen";
+    snippetDialog.querySelector("[data-snippet-name]").value = snippet?.name || "";
+    snippetDialog.querySelector("[data-snippet-content]").value = snippet?.content || "";
+    snippetDialog.showModal();
+  };
+  const addCategory = form.querySelector("[data-add-category]");
+  const addSnippet = form.querySelector("[data-add-snippet]");
+  addCategory?.addEventListener("click", () => openCategoryDialog());
+  addSnippet?.addEventListener("click", () => openSnippetDialog());
+  document.querySelector("[data-category-cancel]")?.addEventListener("click", () => categoryDialog.close());
+  document.querySelector("[data-snippet-cancel]")?.addEventListener("click", () => snippetDialog.close());
+  document.querySelector("[data-category-save]")?.addEventListener("click", () => {
+    const nameInput = categoryDialog.querySelector("[data-category-name]");
+    if (!nameInput.reportValidity()) return;
+    const questions = categoryDialog.querySelector("[data-category-questions]").value.split("\n").map((item) => item.trim()).filter(Boolean).slice(0, 5);
+    const entry = {
+      id: editingCategoryId || crypto.randomUUID(), name: nameInput.value.trim(),
+      description: categoryDialog.querySelector("[data-category-description]").value.trim(),
+      discordCategoryId: categoryDialog.querySelector("[name='category_discord_category']").value,
+      supportRoleId: categoryDialog.querySelector("[name='category_support_role']").value,
+      questions,
+    };
+    const index = categories.findIndex((item) => item.id === editingCategoryId);
+    if (index >= 0) categories[index] = entry; else categories.push(entry);
+    renderCollections(); categoryDialog.close();
+  });
+  document.querySelector("[data-snippet-save]")?.addEventListener("click", () => {
+    const nameInput = snippetDialog.querySelector("[data-snippet-name]");
+    const contentInput = snippetDialog.querySelector("[data-snippet-content]");
+    if (!nameInput.reportValidity() || !contentInput.reportValidity()) return;
+    const entry = { id: editingSnippetId || crypto.randomUUID(), name: nameInput.value.trim(), content: contentInput.value.trim() };
+    const index = snippets.findIndex((item) => item.id === editingSnippetId);
+    if (index >= 0) snippets[index] = entry; else snippets.push(entry);
+    renderCollections(); snippetDialog.close();
+  });
+  form.querySelector("[data-sort-categories]")?.addEventListener("click", () => {
+    categories = [...categories].sort((a, b) => a.name.localeCompare(b.name, "de"));
+    renderCollections();
+  });
+  renderCollections();
+  const collectSettings = () => {
+    const output = {};
+    form?.querySelectorAll("[data-setting]").forEach((input) => {
+      output[input.dataset.setting] = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value || 0) : input.value;
+    });
+    output.categories = categories;
+    output.snippets = snippets;
+    output.claimCategoryId = form.querySelector("[name='claim_category_pick']")?.value || "";
+    form.querySelector("[data-panel-settings]").value = JSON.stringify(output);
+    form.querySelector("[data-categories]").value = JSON.stringify(categories);
+    form.querySelector("[data-snippets]").value = JSON.stringify(snippets);
+    form.querySelector("[data-categories]").value = JSON.stringify(categories);
+    form.querySelector("[data-snippets]").value = JSON.stringify(snippets);
+    form.querySelector("[name='ratings_enabled']").value = String(Boolean(form.querySelector("[data-rating-enabled]")?.checked));
+    form.querySelector("[name='rating_question']").value = form.querySelector("[data-rating-question]")?.value || "Wie zufrieden bist du mit unserem Support?";
+    form.querySelector("[name='rating_channel_id']").value = form.querySelector("[name='rating_channel_pick']")?.value || "";
+    form.querySelector("[name='transcript_channel_id']").value = form.querySelector("[name='transcript_channel_pick']")?.value || "";
+    form.querySelector("[name='transcripts_enabled']").value = String(Boolean(form.querySelector("[data-transcripts-enabled]")?.checked));
+  };
+  const submit = async (publish = false) => {
+    collectSettings();
+    if (!form.reportValidity()) return;
+    form.querySelector("[data-action]").value = publish ? "publish_panel" : "save_panel_config";
+    status.textContent = "Wird gespeichert …";
+    try {
+      const response = await fetch(form.action, { method: "POST", body: new FormData(form), headers: { Accept: "application/json", "X-Wolf-Autosave": "true" } });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || "Speichern fehlgeschlagen.");
+      status.textContent = publish ? "Panel wurde gesendet." : "Änderungen gespeichert.";
+      form.querySelector("[data-action]").value = "save_panel_config";
+    } catch (error) {
+      status.textContent = error.message;
+      form.querySelector("[data-action]").value = "save_panel_config";
+    }
+  };
+  form?.querySelector("[data-save]")?.addEventListener("click", () => void submit());
+  form?.querySelector("[data-publish]")?.addEventListener("click", () => void submit(true));
+  form?.querySelector(".delete-button")?.addEventListener("click", async () => {
+    if (!window.confirm("Dieses Ticket-Panel wirklich löschen? Die veröffentlichte Panel-Nachricht wird ebenfalls entfernt.")) return;
+    const action = form.querySelector("[data-action]");
+    action.value = "delete_panel";
+    status.textContent = "Panel wird gelöscht …";
+    try {
+      const response = await fetch(form.action, { method: "POST", body: new FormData(form), headers: { Accept: "application/json" } });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || "Das Panel konnte nicht gelöscht werden.");
+      window.location.assign(form.dataset.listUrl);
+    } catch (error) {
+      status.textContent = error.message;
+      action.value = "save_panel_config";
+    }
+  });
+</script>
+
+<style>
+  .editor-page { max-width: 1440px; margin: auto; padding: 18px 24px 48px; color: #e5e3eb; }
+  .back-link { display: inline-block; margin: 0 0 20px; color: #858b99; text-decoration: none; font-size: 13px; }
+  .back-link:hover { color: #c8b7ff; }
+  .panel-card, .settings-card { overflow: hidden; border: 1px solid #30313b; border-radius: 10px; background: #14151a; }
+  .panel-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid #30313b; }
+  .panel-header > div { display: flex; align-items: center; gap: 12px; }
+  .panel-header h1 { margin: 0; font-size: 18px; }
+  .panel-badge { padding: 7px 10px; border-radius: 6px; color: #8d78ff; background: #211f32; font-size: 13px; font-weight: 650; }
+  .delete-button { width: 30px; height: 30px; border: 0; border-radius: 6px; color: #fff; background: #f43f5e; cursor: pointer; }
+  .panel-identity, .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; padding: 20px 24px; }
+  label { display: grid; align-content: start; gap: 7px; color: #e5e3eb; font-size: 12px; }
+  label strong { font-size: 12px; } label i { color: #fb7185; font-style: normal; }
+  label small { color: #858b99; font-size: 11px; line-height: 1.5; }
+  input:not([type=checkbox]), select, textarea { width: 100%; min-height: 40px; box-sizing: border-box; padding: 9px 11px; border: 1px solid #34323f; border-radius: 7px; outline: none; color: #eee; background: #111217; font: inherit; }
+  input:focus, select:focus, textarea:focus { border-color: #8068be; box-shadow: 0 0 0 2px #9274e026; }
+  textarea { min-height: 90px; resize: vertical; }
+  .panel-publish { display: flex; min-height: 54px; align-items: center; gap: 9px; padding: 10px 24px; border-top: 1px solid #30313b; }
+  .panel-publish [data-status] { flex: 1; color: #858b99; font-size: 10px; }
+  .primary, .secondary { min-height: 36px; padding: 0 13px; border: 1px solid #7359bc; border-radius: 7px; color: white; background: linear-gradient(135deg,#795fc0,#624aa3); cursor: pointer; font: inherit; font-size: 11px; font-weight: 650; }
+  .primary:hover { filter: brightness(1.13); }
+  .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: 18px 0 12px; padding: 4px; border-radius: 8px; background: #1b1c22; }
+  .tab { min-height: 34px; border: 0; border-radius: 6px; color: #89909d; background: transparent; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; }
+  .tab.active { color: #101116; background: #6860ed; }
+  .tab-content { display: none; gap: 12px; } .tab-content.active { display: grid; }
+  .settings-card header { padding: 16px 20px; border-bottom: 1px solid #30313b; }
+  .settings-card header h2 { margin: 0; font-size: 16px; }
+  .settings-card header p, .muted { margin: 6px 0 0; color: #858b99; font-size: 12px; }
+  .collection-card > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .collection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 18px 22px; }
+  .collection-grid :global(.collection-item) { display: flex; min-height: 62px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 15px; border: 1px solid #30313b; border-radius: 9px; background: linear-gradient(145deg,#191a21,#15161b); }
+  .collection-grid :global(.collection-item > div) { display: grid; min-width: 0; gap: 5px; }
+  .collection-grid :global(.collection-item strong) { font-size: 13px; }
+  .collection-grid :global(.collection-item small) { overflow: hidden; color: #858b99; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .collection-grid :global(.icon-action), .collection-card > header .icon-action { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border: 1px solid #39334b; border-radius: 7px; color: #8873ff; background: #211f2b; cursor: pointer; font-size: 15px; }
+  .collection-grid :global(.icon-action:hover), .collection-card > header .icon-action:hover { border-color: #6752a2; color: #c4b5fd; background: #302941; }
+  .collection-grid :global(.collection-create-tile) { display: flex; min-height: 62px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 15px; border: 1px solid transparent; border-radius: 9px; color: #e5e3eb; background: #1b1c22; cursor: pointer; font: inherit; text-align: left; transition: background .16s ease,border-color .16s ease; }
+  .collection-grid :global(.collection-create-tile:hover) { border-color: #51466c; color: #f0ebff; background: #211f2a; }
+  .collection-grid :global(.create-tile-plus) { position: relative; display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; border: 1px solid #9a82ff; border-radius: 50%; color: transparent; background: linear-gradient(145deg,#8066e8,#5a48b8); box-shadow: 0 3px 12px #6955d044, inset 0 1px 0 #ffffff35; font-size: 0; transition: transform .16s ease, box-shadow .16s ease, filter .16s ease; }
+  .collection-grid :global(.create-tile-plus)::before, .collection-grid :global(.create-tile-plus)::after { position: absolute; width: 13px; height: 2px; border-radius: 2px; background: #fff; content: ""; }
+  .collection-grid :global(.create-tile-plus)::after { transform: rotate(90deg); }
+  .collection-grid :global(.collection-create-tile:hover .create-tile-plus) { box-shadow: 0 4px 16px #8066e877, inset 0 1px 0 #ffffff55; filter: brightness(1.12); transform: scale(1.06); }
+  .collection-grid :global(.collection-empty) { display: grid; grid-column: 1/-1; min-height: 250px; align-content: center; justify-items: center; gap: 10px; padding: 28px 18px; text-align: center; }
+  .collection-grid :global(.empty-icon) { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 50%; color: #9c8bd0; background: #22212b; font-size: 19px; }
+  .collection-grid :global(.collection-empty strong) { color: #eee; font-size: 14px; }
+  .collection-grid :global(.collection-empty p) { max-width: 350px; margin: 0 0 5px; color: #858b99; font-size: 12px; line-height: 1.55; }
+  .collection-grid :global(.empty-create-button) { min-height: 36px; padding: 0 13px; border: 1px solid #4d3e75; border-radius: 7px; color: #a894ee; background: #211f32; cursor: pointer; font: inherit; font-size: 11px; font-weight: 650; }
+  .collection-grid :global(.empty-create-button:hover) { border-color: #7660bc; color: #d7caff; background: #2b2540; }
+  .item-dialog { width: min(560px,calc(100vw - 28px)); max-height: 88vh; overflow: auto; padding: 0; border: 1px solid #453b5b; border-radius: 12px; color: #e5e3eb; background: #17171f; box-shadow: 0 24px 80px #000000a6; }
+  .item-dialog::backdrop { background: #08090dcc; backdrop-filter: blur(4px); }
+  .item-dialog form { display: grid; gap: 16px; padding: 20px; }
+  .item-dialog header { display: flex; align-items: flex-start; justify-content: space-between; padding: 0 0 14px; border-bottom: 1px solid #30313b; }
+  .item-dialog header h2 { margin: 5px 0 0; font-size: 17px; }
+  .dialog-close { width: 30px; height: 30px; border: 1px solid #393544; border-radius: 7px; color: #aaa6b5; background: #20212a; cursor: pointer; font-size: 19px; }
+  .dialog-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .item-dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid #30313b; }
+  .shared-ticket-settings { border-color: #413854; background: radial-gradient(ellipse at 4% 0%, #272137 0, #181820 45%, #14151a 100%); box-shadow: 0 10px 28px #00000024, inset 0 1px 0 #ffffff08; }
+  .shared-ticket-settings header { padding: 18px 22px; border-bottom-color: #383244; background: linear-gradient(110deg, #211e2c99, #19192080); }
+  .shared-ticket-settings header h2 { margin-top: 5px; font-size: 17px; }
+  .shared-ticket-settings header p { line-height: 1.55; }
+  .settings-kicker { color: #a894ee; font-size: 9px; font-weight: 750; letter-spacing: .12em; }
+  .shared-ticket-settings .settings-grid { gap: 12px; padding: 18px 20px 20px; }
+  .shared-ticket-settings .settings-grid > label { min-width: 0; padding: 14px; border: 1px solid #34313e; border-radius: 9px; background: linear-gradient(145deg, #1b1b24, #17171e); box-shadow: inset 0 1px 0 #ffffff06; }
+  .shared-ticket-settings .settings-grid > label strong { color: #e9e6f0; }
+  .shared-ticket-settings .settings-grid > label small { color: #85838f; font-size: 10px; }
+  .shared-ticket-settings .toggle { min-height: 92px; }
+  .shared-ticket-settings .toggle input[type="checkbox"] { position: relative; width: 42px; height: 24px; flex: 0 0 42px; appearance: none; border: 1px solid #45424f; border-radius: 999px; background: #2a2931; cursor: pointer; transition: background .18s ease, border-color .18s ease; }
+  .shared-ticket-settings .toggle input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #aaa6b5; content: ""; transition: transform .18s ease, background .18s ease; }
+  .shared-ticket-settings .toggle input[type="checkbox"]:checked { border-color: #8d75e2; background: #6d57cb; }
+  .shared-ticket-settings .toggle input[type="checkbox"]:checked::before { background: white; transform: translateX(18px); }
+  .shared-ticket-settings .toggle input[type="checkbox"]:focus-visible { outline: 2px solid #c1aaff; outline-offset: 3px; }
+  .wide { grid-column: 1 / -1; }
+  .toggle { display: flex; justify-content: space-between; gap: 14px; align-items: center; }
+  .toggle span { display: grid; gap: 6px; }
+  .toggle input[type="checkbox"] { position: relative; width: 38px; height: 20px; flex: 0 0 38px; appearance: none; border: 1px solid #45424f; border-radius: 999px; background: #2a2931; cursor: pointer; transition: background .18s ease,border-color .18s ease; }
+  .toggle input[type="checkbox"]::before { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #aaa6b5; content: ""; transition: transform .18s ease,background .18s ease; }
+  .toggle input[type="checkbox"]:checked { border-color: #8d75e2; background: #6d57cb; }
+  .toggle input[type="checkbox"]:checked::before { background: white; transform: translateX(18px); }
+  .toggle input[type="checkbox"]:focus-visible { outline: 2px solid #c1aaff; outline-offset: 3px; }
+  .flow-grid { column-gap: 22px; row-gap: 18px; }
+  .flow-inset { grid-column: 1/-1; margin-top: -6px; padding: 14px 16px; border-radius: 8px; background: #191a21; }
+  .duration-control { display: grid; grid-template-columns: minmax(70px,1fr) minmax(110px,.55fr); gap: 0; }
+  .duration-control input { border-top-right-radius: 0; border-bottom-right-radius: 0; text-align: center; }
+  .duration-control select { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .flow-note { padding: 15px 20px; border-top: 1px solid #30313b; color: #858b99; font-size: 11px; }
+  .opening-note { margin: 18px 20px 12px; padding: 14px; border: 1px solid #34323f; border-radius: 7px; color: #d7d4df; font-size: 12px; line-height: 1.7; }
+  .secondary { display: block; margin: 0 20px 18px auto; color: #a394ff; background: #211f32; }
+  @media(max-width:720px) { .editor-page { padding: 14px 12px 32px; } .panel-identity,.settings-grid,.collection-grid { grid-template-columns: 1fr; padding: 16px; } .wide { grid-column: auto; } .tabs { grid-template-columns: 1fr 1fr; } .panel-publish { flex-wrap: wrap; padding: 12px; } .panel-publish [data-status] { flex-basis: 100%; } .dialog-grid { grid-template-columns: 1fr; } }
+</style>

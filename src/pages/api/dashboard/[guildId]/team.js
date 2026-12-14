@@ -24,6 +24,10 @@ import {
   getTeamAbsenceRequests,
   getTeamMemberStatuses,
   getTeamPositions,
+  createTeamWorkspaceItem,
+  deleteTeamWorkspaceItem,
+  getTeamWorkspaceItems,
+  updateTeamWorkspaceItem,
   getTeamProbations,
   finishTeamApplicationReview,
   releaseTeamApplicationReview,
@@ -192,6 +196,10 @@ export async function GET({ request, params }) {
       note: "",
     },
   };
+  response.workspaceItems = access.isAdmin || access.isLead
+    ? await getTeamWorkspaceItems(params.guildId)
+    : (await getTeamWorkspaceItems(params.guildId, "complaint", access.session.user.id))
+      .filter((item) => !item.is_anonymous);
   const probationRows = access.features.probation
     ? await getTeamProbations(
       params.guildId,
@@ -239,6 +247,7 @@ export async function GET({ request, params }) {
         note: "",
       },
     }));
+    response.guildMembers = members.map(({ userId, username, avatar, roles }) => ({ userId, username, avatar, roles }));
     response.applications = applications;
     response.availableMembers = members.map(({ userId, username }) => ({ userId, username }));
     response.tickets = channels
@@ -274,6 +283,7 @@ export async function GET({ request, params }) {
     });
   } else {
     const members = await fetchBotGuildMembers(params.guildId);
+    response.guildMembers = members.map(({ userId, username, avatar, roles }) => ({ userId, username, avatar, roles }));
     response.teamMembers = members
       .filter((member) => member.roles.some((roleId) =>
         access.config.rankRoleIds.includes(roleId) || access.config.leadRoleIds.includes(roleId),
@@ -345,6 +355,59 @@ export async function POST({ request, params }) {
     }
     await setGuildTeamFeature(params.guildId, body.featureKey, body.enabled);
     return Response.json({ ok: true, enabled: body.enabled });
+  }
+
+  if (body.action === "workspace_create") {
+    const type = body.itemType;
+    const allowedTypes = ["complaint", "post", "calendar", "document", "case", "appeal", "report"];
+    if (!allowedTypes.includes(type)) return new Response("Ungültiger Eintragstyp.", { status: 400 });
+    if (type === "complaint" && !access.isTeamMember) return new Response("Nur Teammitglieder können hier ein Anliegen einreichen.", { status: 403 });
+    if (type !== "complaint" && !(access.isAdmin || access.isLead)) {
+      return new Response("Nur die Teamleitung darf diesen Eintrag erstellen.", { status: 403 });
+    }
+    const title = typeof body.title === "string" ? body.title.trim().slice(0, 160) : "";
+    const content = typeof body.body === "string" ? body.body.trim().slice(0, 10000) : "";
+    if (type === "complaint" && content.length < 10) return new Response("Bitte beschreibe dein Anliegen mit mindestens 10 Zeichen.", { status: 400 });
+    if (["post", "document", "case", "appeal", "report"].includes(type) && !title) return new Response("Bitte gib einen Titel an.", { status: 400 });
+    const isAnonymous = type === "complaint" && body.isAnonymous === true;
+    let startAt = null;
+    let endAt = null;
+    if (type === "calendar") {
+      const start = Date.parse(body.startAt);
+      const end = Date.parse(body.endAt);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return new Response("Bitte prüfe Beginn und Ende des Termins.", { status: 400 });
+      startAt = new Date(start).toISOString();
+      endAt = new Date(end).toISOString();
+    }
+    const status = type === "calendar" ? "scheduled" : type === "post" || type === "document" ? "published" : "open";
+    await createTeamWorkspaceItem({
+      id: randomUUID(), guildId: params.guildId, type,
+      createdBy: isAnonymous ? null : access.session.user.id,
+      isAnonymous, title: title || (type === "complaint" ? "Anliegen" : ""), body: content,
+      status, startAt, endAt, metadata: {},
+    });
+    return Response.json({ ok: true }, { status: 201 });
+  }
+
+  if (body.action === "workspace_update" || body.action === "workspace_delete") {
+    if (!(access.isAdmin || access.isLead)) return new Response("Nur die Teamleitung darf Einträge bearbeiten.", { status: 403 });
+    if (typeof body.itemId !== "string" || body.itemId.length > 64) return new Response("Ungültiger Eintrag.", { status: 400 });
+    if (body.action === "workspace_delete") {
+      await deleteTeamWorkspaceItem(params.guildId, body.itemId);
+      return Response.json({ ok: true });
+    }
+    const currentItems = await getTeamWorkspaceItems(params.guildId);
+    const item = currentItems.find((entry) => entry.workspace_item_id === body.itemId);
+    if (!item) return new Response("Eintrag nicht gefunden.", { status: 404 });
+    const validStatuses = ["open", "processing", "resolved", "published", "scheduled", "cancelled"];
+    const status = validStatuses.includes(body.status) ? body.status : item.status;
+    await updateTeamWorkspaceItem(params.guildId, body.itemId, {
+      title: typeof body.title === "string" ? body.title.trim().slice(0, 160) : item.title,
+      body: typeof body.body === "string" ? body.body.trim().slice(0, 10000) : item.body,
+      status, startAt: body.startAt || item.start_at, endAt: body.endAt || item.end_at,
+      metadata: item.metadata,
+    });
+    return Response.json({ ok: true });
   }
 
   if (body.action === "apply") {

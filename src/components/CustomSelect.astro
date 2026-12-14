@@ -107,37 +107,41 @@ const selectedOptions = multiple
     right: 0;
     left: 0;
     display: grid;
-    gap: 3px;
+    gap: 4px;
     max-height: 250px;
     overflow: auto;
-    padding: 6px;
-    border: 1px solid #393544;
-    border-radius: 10px;
-    background: #1b1a23;
-    box-shadow: 0 14px 36px #00000070, 0 2px 8px #00000040, inset 0 1px 0 #ffffff0a;
-    scrollbar-color: #51466c #1b1a23;
+    padding: 7px;
+    border: 1px solid #51466e;
+    border-radius: 12px;
+    background: linear-gradient(155deg, #211f2b, #17171f 78%);
+    box-shadow: 0 18px 42px #00000085, 0 0 0 1px #ffffff08, inset 0 1px 0 #ffffff0d;
+    scrollbar-color: #7862bd #24222e;
     scrollbar-width: thin;
   }
+  .select-menu[data-floating="true"] { position: fixed; z-index: 10000; right: auto; left: 0; top: 0; }
+  .select-menu::-webkit-scrollbar { width: 8px; }
+  .select-menu::-webkit-scrollbar-track { margin: 7px; border-radius: 8px; background: #24222e; }
+  .select-menu::-webkit-scrollbar-thumb { border: 2px solid #24222e; border-radius: 8px; background: #7862bd; }
   .select-menu[hidden] { display: none; }
   .select-option {
     display: flex;
-    min-height: 36px;
+    min-height: 40px;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 0 10px;
+    padding: 0 11px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 8px;
     color: #c9c6d1;
     background: transparent;
     cursor: pointer;
     font: inherit;
-    font-size: 10px;
+    font-size: 11px;
     text-align: left;
     transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
   }
-  .select-option:hover, .select-option:focus-visible { outline: none; color: #f0ebff; background: #292532; }
-  .select-option[aria-selected="true"] { border-color: #51436d; color: #e6dcff; background: linear-gradient(100deg, #342c46, #292532); }
+  .select-option:hover, .select-option:focus-visible { outline: none; border-color: #554777; color: #f5f0ff; background: linear-gradient(100deg, #302a40, #272431); }
+  .select-option[aria-selected="true"] { border-color: #69579a; color: #eee7ff; background: linear-gradient(100deg, #3b3155, #292532); }
   .select-option svg { width: 14px; height: 14px; flex: 0 0 14px; fill: none; stroke: #b8a1f2; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; opacity: 0; }
   .select-option[aria-selected="true"] svg { opacity: 1; }
   .select-empty { padding: 11px 10px; color: #938fa0; font-size: 10px; line-height: 1.5; }
@@ -162,6 +166,24 @@ const selectedOptions = multiple
     if (!trigger || !menu) return;
     menu.hidden = !open;
     trigger.setAttribute("aria-expanded", String(open));
+    if (open) {
+      const rect = trigger.getBoundingClientRect();
+      const gap = 7;
+      const maxHeight = Math.min(280, window.innerHeight - 24);
+      const below = window.innerHeight - rect.bottom;
+      const above = rect.top;
+      const placeBelow = below >= Math.min(maxHeight, 180) || below >= above;
+      const height = Math.min(maxHeight, Math.max(100, placeBelow ? below - gap - 8 : above - gap - 8));
+      menu.dataset.floating = "true";
+      const width = Math.min(rect.width, window.innerWidth - 16);
+      menu.style.left = `${Math.min(Math.max(8, rect.left), window.innerWidth - width - 8)}px`;
+      menu.style.width = `${width}px`;
+      menu.style.maxHeight = `${height}px`;
+      menu.style.top = `${placeBelow ? rect.bottom + gap : Math.max(8, rect.top - height - gap)}px`;
+    } else if (!open) {
+      delete menu.dataset.floating;
+      menu.removeAttribute("style");
+    }
     if (open && focusSelected) {
       const option = menu.querySelector('[aria-selected="true"]') || menu.querySelector('[role="option"]');
       option?.focus();

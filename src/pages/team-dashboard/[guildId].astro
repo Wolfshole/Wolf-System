@@ -75,9 +75,9 @@ const enabledFeatures = {
       <section class="team-card posts-card">
         <header class="posts-heading">
           <div><h2>Posts</h2><p>Neuigkeiten und Hinweise für das Team.</p></div>
-          <button type="button" class="primary-button" disabled title="Die Post-Funktion wird später angebunden.">＋ Neuer Post</button>
+          {canLead ? <button type="button" class="primary-button" data-new-post>＋ Neuer Post</button> : null}
         </header>
-        <div class="posts-empty">
+        <div class="posts-empty" data-post-list>
           <span class="posts-empty-icon">▤</span>
           <strong>Noch keine Posts</strong>
           <p>Teile Neuigkeiten, Regeln oder Hinweise mit deinem Team.</p>
@@ -176,6 +176,23 @@ const enabledFeatures = {
         const response = await fetch(api);
         if (!response.ok) throw new Error(await response.text());
         const data = await response.json();
+        const postList = root.querySelector("[data-post-list]");
+        if (postList) {
+          const posts = (data.workspaceItems || []).filter((item) => item.item_type === "post");
+          postList.replaceChildren();
+          if (!posts.length) {
+            postList.classList.add("posts-empty");
+            postList.append(el("span", "posts-empty-icon", "▤"), el("strong", "", "Noch keine Posts"), el("p", "", "Teile Neuigkeiten, Regeln oder Hinweise mit deinem Team."));
+          } else {
+            postList.classList.remove("posts-empty");
+            posts.forEach((post) => {
+              const article = el("article", "data-row");
+              article.append(el("div", "row-info", ""));
+              article.firstChild.append(el("strong", "", post.title), el("span", "", post.body));
+              postList.append(article);
+            });
+          }
+        }
         const availability = root.querySelector('[data-team-action="availability"]');
         if (availability) {
           availability.elements.namedItem("status").value = data.ownStatus.status;
@@ -267,6 +284,21 @@ const enabledFeatures = {
         if (refreshStatus) refreshStatus.textContent = error instanceof Error ? error.message : "Laden fehlgeschlagen.";
       }
     };
+    root.querySelector("[data-new-post]")?.addEventListener("click", () => {
+      let form = root.querySelector("[data-post-form]");
+      if (form) { form.remove(); return; }
+      form = document.createElement("form"); form.dataset.postForm = ""; form.className = "team-card";
+      const title = document.createElement("input"); title.name = "title"; title.placeholder = "Titel"; title.maxLength = 160; title.required = true;
+      const body = document.createElement("textarea"); body.name = "body"; body.placeholder = "Nachricht an das Team"; body.maxLength = 10000; body.required = true;
+      const submit = el("button", "primary-button", "Post veröffentlichen"); submit.type = "submit";
+      const message = el("p", "form-status", ""); message.setAttribute("role", "status");
+      form.append(title, body, submit, message); root.querySelector(".posts-card")?.append(form);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault(); const values = new FormData(form);
+        try { await send({ action: "workspace_create", itemType: "post", title: values.get("title"), body: values.get("body") }); form.remove(); await refresh(); }
+        catch (error) { message.textContent = error.message; }
+      });
+    });
 
     root.querySelectorAll('form[data-team-action="availability"]').forEach((form) => {
       form.addEventListener("submit", async (event) => {

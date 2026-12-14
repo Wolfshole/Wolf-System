@@ -1,0 +1,201 @@
+---
+const { guild, canLead = false } = Astro.props;
+---
+
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101115" />
+    <title>{guild.name} · Dokumente</title>
+  </head>
+  <body>
+<main class="document-hub" data-document-hub data-api={`/api/dashboard/${guild.id}/team`} data-can-lead={String(canLead)}>
+  <aside class="document-sidebar">
+    <a class="document-home-link" href={`/team-dashboard/${guild.id}`}><span aria-hidden="true">←</span><span><strong>Team-Dashboard</strong><small>Zurück zur Teamübersicht</small></span></a>
+    <div class="document-sidebar-title"><span>WISSEN</span><h2>Dokumente</h2><p>Teamwissen an einem Ort.</p></div>
+    <label class="document-search"><span aria-hidden="true">⌕</span><input type="search" placeholder="Dokumente suchen …" data-document-search /></label>
+    <div class="document-navigation" data-document-list><p class="document-list-message">Dokumente werden geladen …</p></div>
+    {canLead ? <button class="document-add-button" type="button" data-document-add>＋ Neues Dokument</button> : null}
+  </aside>
+
+  <section class="document-main">
+    <header class="document-topbar"><span>{guild.name} <span aria-hidden="true">/</span> Dokumente</span><span class="document-count" data-document-count>0 Dokumente</span></header>
+    <div class="document-content" data-document-content>
+      <div class="document-welcome"><span class="document-welcome-icon">▱</span><p class="document-kicker">TEAMWISSEN</p><h1>Dokumente</h1><p>Wähle links ein Dokument aus oder erstelle ein neues, um wichtige Team-Informationen festzuhalten.</p></div>
+    </div>
+  </section>
+</main>
+
+<script>
+  const hub = document.querySelector("[data-document-hub]");
+  if (hub) {
+    const api = hub.dataset.api;
+    const list = hub.querySelector("[data-document-list]");
+    const content = hub.querySelector("[data-document-content]");
+    const search = hub.querySelector("[data-document-search]");
+    const count = hub.querySelector("[data-document-count]");
+    const canLead = hub.dataset.canLead === "true";
+    let documents = [];
+    let selectedId = "";
+    const node = (tag, cls, text) => {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text) el.textContent = text;
+      return el;
+    };
+    const send = async (payload) => {
+      const response = await fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      if (!response.ok) throw new Error(await response.text() || "Speichern fehlgeschlagen.");
+      return response.json();
+    };
+    const selectDocument = (item) => {
+      selectedId = item.workspace_item_id;
+      list.querySelectorAll(".document-link").forEach((link) => link.classList.toggle("selected", link.dataset.documentId === selectedId));
+      content.replaceChildren();
+      const article = node("article", "document-reader");
+      const kicker = node("p", "document-kicker", "TEAMDOKUMENT");
+      const title = node("h1", "", item.title);
+      const meta = node("p", "document-reader-meta", `Erstellt am ${new Date(item.created_at).toLocaleDateString("de-DE")}`);
+      const body = node("div", "document-reader-body", item.body || "Für dieses Dokument wurde noch kein Inhalt hinterlegt.");
+      article.append(kicker, title, meta, body);
+      if (canLead) {
+        const remove = node("button", "document-delete", "Dokument löschen");
+        remove.type = "button";
+        remove.onclick = async () => {
+          if (!confirm(`„${item.title}“ wirklich löschen?`)) return;
+          remove.disabled = true;
+          try { await send({ action: "workspace_delete", itemId: item.workspace_item_id }); await load(); }
+          catch (error) { remove.disabled = false; alert(error.message); }
+        };
+        article.append(remove);
+      }
+      content.append(article);
+    };
+    const renderList = () => {
+      const query = search.value.trim().toLocaleLowerCase("de");
+      const filtered = documents.filter((item) => `${item.title} ${item.body}`.toLocaleLowerCase("de").includes(query));
+      list.replaceChildren();
+      if (!filtered.length) list.append(node("p", "document-list-message", documents.length ? "Keine passenden Dokumente." : "Noch keine Dokumente erstellt."));
+      filtered.forEach((item) => {
+        const button = node("button", `document-link${item.workspace_item_id === selectedId ? " selected" : ""}`);
+        button.type = "button";
+        button.dataset.documentId = item.workspace_item_id;
+        button.append(node("span", "document-link-icon", "▤"));
+        const text = node("span", "document-link-text");
+        text.append(node("strong", "", item.title), node("small", "", new Date(item.created_at).toLocaleDateString("de-DE")));
+        button.append(text, node("span", "document-link-arrow", "›"));
+        button.onclick = () => selectDocument(item);
+        list.append(button);
+      });
+      count.textContent = `${documents.length} ${documents.length === 1 ? "Dokument" : "Dokumente"}`;
+    };
+    const load = async () => {
+      const response = await fetch(api, { cache: "no-store" });
+      if (!response.ok) throw new Error(await response.text() || "Dokumente konnten nicht geladen werden.");
+      const data = await response.json();
+      documents = (data.workspaceItems || []).filter((item) => item.item_type === "document");
+      renderList();
+      const selected = documents.find((item) => item.workspace_item_id === selectedId);
+      if (selected) selectDocument(selected);
+      else if (documents.length) selectDocument(documents[0]);
+      else {
+        selectedId = "";
+        content.replaceChildren();
+        const empty = node("div", "document-welcome");
+        empty.append(node("span", "document-welcome-icon", "▱"), node("p", "document-kicker", "TEAMWISSEN"), node("h1", "", "Noch keine Dokumente"), node("p", "", canLead ? "Erstelle das erste Dokument über die Schaltfläche links." : "Sobald das Team Dokumente erstellt, kannst du sie hier aufrufen."));
+        content.append(empty);
+      }
+    };
+    search.addEventListener("input", renderList);
+    hub.querySelector("[data-document-add]")?.addEventListener("click", () => {
+      if (content.querySelector("[data-document-form]")) return;
+      content.replaceChildren();
+      const form = node("form", "document-editor");
+      form.dataset.documentForm = "";
+      form.append(node("p", "document-kicker", "NEUES TEAMDOKUMENT"), node("h1", "", "Dokument erstellen"));
+      const titleLabel = node("label", "", "Titel");
+      const title = document.createElement("input"); title.name = "title"; title.maxLength = 160; title.required = true; title.placeholder = "z. B. Team-Regeln";
+      const bodyLabel = node("label", "", "Inhalt");
+      const body = document.createElement("textarea"); body.name = "body"; body.maxLength = 10000; body.rows = 12; body.placeholder = "Schreibe hier die Informationen für dein Team …";
+      const status = node("p", "document-form-status"); status.setAttribute("role", "status");
+      const actions = node("div", "document-editor-actions");
+      const cancel = node("button", "document-cancel", "Abbrechen"); cancel.type = "button"; cancel.onclick = () => { if (documents.length) selectDocument(documents[0]); else load(); };
+      const submit = node("button", "document-save", "Dokument speichern"); submit.type = "submit";
+      actions.append(cancel, submit);
+      form.append(titleLabel, title, bodyLabel, body, status, actions);
+      content.append(form);
+      form.onsubmit = async (event) => {
+        event.preventDefault(); submit.disabled = true; status.textContent = "";
+        try { const values = new FormData(form); await send({ action: "workspace_create", itemType: "document", title: values.get("title"), body: values.get("body") }); selectedId = ""; await load(); }
+        catch (error) { status.textContent = error.message; submit.disabled = false; }
+      };
+      title.focus();
+    });
+    load().catch((error) => { list.replaceChildren(node("p", "document-list-message document-error", error.message)); });
+  }
+</script>
+
+<style>
+  .document-hub { display: grid; width: 100%; min-height: 100vh; grid-template-columns: 300px minmax(0, 1fr); margin: 0; color: #e8e8ed; background: #101115; }
+  .document-sidebar { position: sticky; top: 0; display: flex; height: 100vh; flex-direction: column; padding: 18px 14px; border-right: 1px solid #ffffff14; background: #14151a; }
+  .document-home-link { display: flex; min-height: 48px; align-items: center; gap: 10px; padding: 0 8px 14px; border-bottom: 1px solid #ffffff12; color: #a9a4c7; text-decoration: none; }
+  .document-home-link:hover { color: #c3bbff; }
+  .document-home-link > span:first-child { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid #ffffff17; border-radius: 8px; background: #1c1d24; font-size: 17px; }
+  .document-home-link strong, .document-home-link small { display: block; }
+  .document-home-link strong { color: #e6e5ec; font-size: 13px; }
+  .document-home-link small { margin-top: 4px; color: #8d909d; font-size: 11px; }
+  .document-sidebar-title { padding: 23px 8px 14px; }
+  .document-sidebar-title > span, .document-kicker { color: #9c8bff; font-size: 11px; font-weight: 750; letter-spacing: .14em; }
+  .document-sidebar-title h2 { margin: 7px 0 5px; font-size: 22px; }
+  .document-sidebar-title p { margin: 0; color: #a0a2ad; font-size: 12px; }
+  .document-search { display: flex; min-height: 42px; align-items: center; gap: 9px; padding: 0 12px; border: 1px solid #ffffff17; border-radius: 8px; color: #9294a1; background: #101116; }
+  .document-search input { width: 100%; border: 0; outline: 0; color: #e7e6ed; background: transparent; font: inherit; font-size: 12px; }
+  .document-navigation { display: grid; align-content: start; gap: 5px; overflow: auto; margin: 13px -4px; padding: 0 4px; }
+  :global(.document-list-message) { margin: 0; padding: 14px 10px; color: #9a9daa; font-size: 12px; line-height: 1.55; }
+  :global(.document-error) { color: #efa0a0; }
+  :global(.document-link) { display: flex; width: 100%; min-height: 56px; align-items: center; gap: 10px; padding: 8px 9px; border: 1px solid transparent; border-radius: 9px; color: #c3c4ce; background: transparent; text-align: left; cursor: pointer; }
+  :global(.document-link:hover) { border-color: #ffffff10; background: #1b1c23; }
+  :global(.document-link.selected) { border-color: #7769e755; color: #e9e7ff; background: #252238; }
+  :global(.document-link-icon) { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 8px; color: #aa9fff; background: #29263d; font-size: 15px; }
+  :global(.document-link-text) { display: grid; min-width: 0; flex: 1; gap: 4px; }
+  :global(.document-link-text strong) { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.document-link-text small) { color: #9294a1; font-size: 10px; }
+  :global(.document-link-arrow) { color: #777987; font-size: 17px; }
+  .document-add-button { min-height: 42px; margin-top: auto; border: 1px solid #665ad1; border-radius: 8px; color: #efedff; background: #5e52cb; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .document-add-button:hover, .document-save:hover { background: #7164e3; }
+  .document-main { min-width: 0; }
+  .document-topbar { display: flex; height: 58px; align-items: center; justify-content: space-between; padding: 0 30px; border-bottom: 1px solid #ffffff13; color: #a0a2ad; font-size: 12px; }
+  .document-topbar span span { padding: 0 7px; color: #646674; }
+  .document-count { color: #9698a5; font-size: 11px; }
+  .document-content { width: min(100%, 1120px); margin: 0 auto; padding: clamp(30px, 5vw, 72px); }
+  :global(.document-welcome) { display: grid; min-height: 55vh; justify-items: center; align-content: center; text-align: center; }
+  :global(.document-welcome-icon) { display: grid; width: 52px; height: 52px; margin-bottom: 18px; place-items: center; border: 1px solid #786cf04a; border-radius: 15px; color: #a99eff; background: #252238; font-size: 24px; }
+  :global(.document-welcome .document-kicker) { margin: 0 0 11px; }
+  :global(.document-welcome h1) { margin: 0; color: #f0eff5; font-size: clamp(30px, 4vw, 42px); letter-spacing: -.04em; }
+  :global(.document-welcome > p:last-child) { max-width: 480px; margin: 12px 0 0; color: #a5a7b2; font-size: 14px; line-height: 1.65; }
+  :global(.document-reader), :global(.document-editor) { padding: clamp(22px, 4vw, 44px); border: 1px solid #ffffff15; border-radius: 12px; background: #15161c; }
+  :global(.document-reader .document-kicker), :global(.document-editor .document-kicker) { margin: 0 0 9px; }
+  :global(.document-reader h1), :global(.document-editor h1) { margin: 0; color: #f0eff5; font-size: clamp(24px, 3vw, 34px); letter-spacing: -.035em; }
+  :global(.document-reader-meta) { margin: 10px 0 25px; padding-bottom: 18px; border-bottom: 1px solid #ffffff14; color: #8e909d; font-size: 10px; }
+  :global(.document-reader-body) { min-height: 120px; color: #c2c2cb; font-size: 13px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+  :global(.document-delete) { margin-top: 32px; padding: 8px 12px; border: 1px solid #873f4b77; border-radius: 7px; color: #f0a8b1; background: #321e24; font: inherit; font-size: 10px; cursor: pointer; }
+  :global(.document-editor) { display: grid; gap: 11px; }
+  :global(.document-editor .document-kicker) { margin-bottom: -5px; }
+  :global(.document-editor h1) { margin-bottom: 9px; }
+  :global(.document-editor label) { margin-top: 4px; color: #c9c8d2; font-size: 11px; font-weight: 650; }
+  :global(.document-editor input), :global(.document-editor textarea) { width: 100%; padding: 11px 12px; border: 1px solid #ffffff1b; border-radius: 8px; outline: 0; color: #e8e7ee; background: #101116; font: inherit; font-size: 12px; }
+  :global(.document-editor input:focus), :global(.document-editor textarea:focus) { border-color: #796af0; box-shadow: 0 0 0 3px #796af022; }
+  :global(.document-editor textarea) { min-height: 250px; resize: vertical; line-height: 1.65; }
+  :global(.document-form-status) { min-height: 16px; margin: 0; color: #efaaaa; font-size: 10px; }
+  :global(.document-editor-actions) { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  :global(.document-cancel), :global(.document-save) { min-height: 36px; padding: 0 13px; border: 1px solid #ffffff1a; border-radius: 7px; color: #c7c6d0; background: #202128; font: inherit; font-size: 10px; font-weight: 650; cursor: pointer; }
+  :global(.document-save) { border-color: #7669e5; color: white; background: #6256d6; }
+  :global(.document-save:disabled) { opacity: .6; cursor: wait; }
+  :global(html), :global(body) { min-height: 100%; margin: 0; color: #e8e8ed; background: #101115; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  :global(*), :global(*::before), :global(*::after) { box-sizing: border-box; }
+  @media (max-width: 740px) { .document-hub { min-height: 100vh; grid-template-columns: minmax(0, 1fr); margin: 0; } .document-sidebar { position: static; height: auto; max-height: 48vh; border-right: 0; border-bottom: 1px solid #ffffff14; } .document-navigation { max-height: 150px; } .document-add-button { margin-top: 8px; } .document-content { padding: 24px 16px; } .document-welcome { min-height: 35vh; } .document-topbar { padding: 0 16px; } }
+</style>
+  </body>
+</html>

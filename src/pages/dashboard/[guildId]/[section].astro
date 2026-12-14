@@ -18,6 +18,8 @@ import {
   getUnreadNotificationCount,
   getBotGuilds,
   getGuildTicketPanels,
+  getGuildTicketRatingSettings,
+  getGuildTicketRatingSummary,
   getUserPreferences,
 } from "../../../lib/server/db.mjs";
 import {
@@ -64,6 +66,12 @@ if (section === "reports") return Astro.redirect(`/dashboard/${guildId}/moderati
 const botIsInGuild = await hasBotJoinedGuild(guildId);
 const settings = await getGuildSettings(guildId);
 const ticketPanels = section === "ticket" ? await getGuildTicketPanels(guildId) : [];
+const ticketRatingSettings = section === "ticket"
+  ? await getGuildTicketRatingSettings(guildId)
+  : { enabled: false, question: "Wie zufrieden bist du mit unserem Support?", channel_id: null };
+const ticketRatingSummary = section === "ticket"
+  ? await getGuildTicketRatingSummary(guildId)
+  : { count: 0, average: 0, ratings: [] };
 const ticketsEnabled = settings.modules.tickets !== false;
 const teamFeatures = {
   ...defaultTeamFeatures,
@@ -385,8 +393,8 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
         class="ticket-management"
         data-ticket-management
         data-ticket-api={`/api/dashboard/${guildId}`}
+        data-panel-detail-base={`/dashboard/${guildId}/ticket`}
         data-ticket-options-unavailable={String(ticketOptionsUnavailable)}
-        data-name-placeholder={t("ticketPanelNamePlaceholder")}
         data-edit-label={t("editTicketPanel")}
         data-panel-published={t("ticketPanelPublishedNotice")}
       >
@@ -395,26 +403,27 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
         {ticketOptionsMessage ? <div class="error-notice">{ticketOptionsMessage}</div> : null}
         <ModuleStatusBanner guildId={guildId} moduleKey="tickets" enabled={ticketsEnabled} t={t} />
 
-        <section class="ticket-panels-card ticket-archive-card">
-          <header><h2>{t("ticketTranscriptChannel")}</h2></header>
-          <form class="ticket-archive-form" action={`/api/dashboard/${guildId}`} method="POST">
-            <input type="hidden" name="settings_section" value="ticket" />
-            <input type="hidden" name="ticket_action" value="save_transcript_channel" />
-            <p>{t("ticketTranscriptChannelDescription")}</p>
-            <label class="field-label" for="ticket-transcript-channel-select">{t("ticketTranscriptChannel")}</label>
-            <CustomSelect
-              id="ticket-transcript-channel-select"
-              name="transcript_channel_id"
-              options={[
-                { value: "", label: t("ticketTranscriptChannelUnset") },
-                ...ticketPanelChannels.map((channel) => ({ value: channel.id, label: `# ${channel.name}` })),
-              ]}
-              value={settings.ticket_transcript_channel_id || ""}
-              placeholder={t("selectChannel")}
-              emptyMessage={t("ticketNoOptionsAvailable")}
-            />
-            <button type="submit" class="secondary-button">{t("save")}</button>
-          </form>
+        <section class="ticket-panels-card ticket-rating-card">
+          <header><h2>{t("ticketRatingTitle")}</h2></header>
+          <div class="ticket-rating-results">
+            <div class="ticket-rating-summary">
+              <article><span>{t("ticketRatingAverage")}</span><strong>{ticketRatingSummary.count ? ticketRatingSummary.average.toFixed(1) : "–"} / 5</strong></article>
+              <article><span>{t("ticketRatingCount")}</span><strong>{ticketRatingSummary.count}</strong></article>
+            </div>
+            <h3>{t("ticketRatingRecent")}</h3>
+            {ticketRatingSummary.ratings.length ? (
+              <ul class="ticket-rating-list">
+                {ticketRatingSummary.ratings.map((rating) => (
+                  <li>
+                    <span class="ticket-rating-stars" aria-label={`${rating.rating} / 5`}>{"★".repeat(rating.rating)}{"☆".repeat(5 - rating.rating)}</span>
+                    <strong>{rating.ticket_name || t("ticketRatingTicket")}</strong>
+                    <span>{t("ticketRatingBy")} {rating.user_id}</span>
+                    <time>{rating.created_at}</time>
+                  </li>
+                ))}
+              </ul>
+            ) : <p class="ticket-rating-empty">{t("ticketRatingEmpty")}</p>}
+          </div>
         </section>
 
         <section class="ticket-panels-card">
@@ -432,12 +441,12 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
                 data-message-id={panel.message_id || ""}
               >
                 <strong data-panel-card-name>{panel.name}</strong>
-                <button type="button" class="ticket-edit-button" data-edit-ticket-panel aria-label={`${t("editTicketPanel")}: ${panel.name}`} title={t("editTicketPanel")} disabled={ticketOptionsUnavailable}>
+                <button type="button" class="ticket-edit-button" data-edit-ticket-panel aria-label={`${t("editTicketPanel")}: ${panel.name}`} title={t("editTicketPanel")}>
                   <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
                 </button>
               </article>
             ))}
-            <button type="button" class="ticket-new-panel-button" data-new-ticket-panel disabled={ticketOptionsUnavailable}>
+            <button type="button" class="ticket-new-panel-button" data-new-ticket-panel>
               <span>{t("createTicketPanel")}</span>
               <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
             </button>
@@ -446,34 +455,17 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
 
         <dialog class="ticket-editor-dialog" data-ticket-editor>
           <form action={`/api/dashboard/${guildId}`} method="POST" data-ticket-editor-form>
-          <input type="hidden" name="settings_section" value="ticket" />
-            <input type="hidden" name="ticket_action" value="save_panel" data-ticket-action />
-            <input type="hidden" name="panel_id" data-ticket-panel-id />
+            <input type="hidden" name="settings_section" value="ticket" />
+            <input type="hidden" name="ticket_action" value="create_panel" />
             <header class="ticket-editor-header">
-              <div><span class="eyebrow">{t("ticketPanelsTitle")}</span><h2 data-ticket-editor-title>{t("createTicketPanel")}</h2></div>
+              <div><span class="eyebrow">{t("ticketPanelsTitle")}</span><h2>{t("ticketCreateDialogTitle")}</h2></div>
               <button type="button" class="ticket-editor-close" data-close-ticket-editor aria-label={t("close")}>×</button>
             </header>
             <label class="field-label" for="ticket-panel-name">{t("ticketPanelName")}</label>
-            <input class="ticket-panel-name-input" id="ticket-panel-name" name="panel_name" maxlength="100" required />
-            <label class="field-label" for="ticket-category-select">{t("ticketCategory")}</label>
-            <CustomSelect
-              id="ticket-category-select"
-              name="category_id"
-              options={ticketCategories.map((channel) => ({ value: channel.id, label: channel.name }))}
-              placeholder={t("selectCategory")}
-              emptyMessage={t("ticketNoOptionsAvailable")}
-              required
-            />
-            <label class="field-label" for="ticket-support-role-select">{t("ticketSupportRole")}</label>
-            <CustomSelect
-              id="ticket-support-role-select"
-              name="support_role_id"
-              options={ticketRoles.map((role) => ({ value: role.id, label: `@${role.name}` }))}
-              placeholder={t("selectSupportRole")}
-              emptyMessage={t("ticketNoOptionsAvailable")}
-              required
-            />
+            <p class="ticket-create-hint">{t("ticketPanelNameDescription")}</p>
+            <input class="ticket-panel-name-input" id="ticket-panel-name" name="panel_name" maxlength="50" required />
             <label class="field-label" for="ticket-panel-channel-select">{t("ticketPanelChannel")}</label>
+            <p class="ticket-create-hint">{t("ticketPanelChannelDescription")}</p>
             <CustomSelect
               id="ticket-panel-channel-select"
               name="panel_channel_id"
@@ -483,19 +475,10 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
               required
             />
             <p class="autosave-status" data-ticket-editor-status data-ready={t("autoSaveReady")} data-saving={t("autoSaveSaving")} data-saved={t("autoSaveSaved")} data-failed={t("autoSaveFailed")} data-incomplete={t("autoSaveIncomplete")} role="status" aria-live="polite">{t("autoSaveReady")}</p>
-            <footer class="ticket-editor-actions">
-              <span>{t("changesOnlyThisServer")}</span>
-              <div class="ticket-actions">
-                <button type="button" class="secondary-button" data-save-ticket-panel disabled={ticketOptionsUnavailable}>{t("save")}</button>
-                <button
-                  type="button"
-                  class="primary-button"
-                  data-publish-ticket-panel
-                  data-module-dependent="tickets"
-                  data-unavailable={String(ticketOptionsUnavailable)}
-                  disabled={ticketOptionsUnavailable || !ticketsEnabled}
-                >{t("publishTicketPanel")} <span>→</span></button>
-              </div>
+            <footer class="ticket-create-footer">
+              <button type="button" class="ticket-create-submit" data-create-ticket-panel>
+                <span class="ticket-create-plus" aria-hidden="true">+</span> {t("add")}
+              </button>
             </footer>
           </form>
         </dialog>
@@ -851,205 +834,76 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
 </script>
 
 <script>
-    const editor = document.querySelector("[data-ticket-editor]");
-    const form = editor?.querySelector("[data-ticket-editor-form]");
-    const panelList = document.querySelector("[data-ticket-panel-list]");
-    const editorStatus = editor?.querySelector("[data-ticket-editor-status]");
-    const panelNameInput = editor?.querySelector("[name='panel_name']");
-    const panelIdInput = editor?.querySelector("[data-ticket-panel-id]");
-    const actionInput = editor?.querySelector("[data-ticket-action]");
-    const ticketManagement = document.querySelector("[data-ticket-management]");
-    const apiUrl = ticketManagement?.dataset.ticketApi;
-    const optionsUnavailable = ticketManagement?.dataset.ticketOptionsUnavailable === "true";
-    const newPanelButton = document.querySelector("[data-new-ticket-panel]");
-    const savePanelButton = document.querySelector("[data-save-ticket-panel]");
-    const publishPanelButton = document.querySelector("[data-publish-ticket-panel]");
-    const strings = {
-      namePlaceholder: ticketManagement?.dataset.namePlaceholder || "",
-      edit: ticketManagement?.dataset.editLabel || "",
-      saveFailed: editorStatus?.dataset.failed || "",
-      panelPublished: ticketManagement?.dataset.panelPublished || "",
-    };
-    let saveTimer;
-    let panelSavePromise;
+  const editor = document.querySelector("[data-ticket-editor]");
+  const form = editor?.querySelector("[data-ticket-editor-form]");
+  const newPanelButton = document.querySelector("[data-new-ticket-panel]");
+  const createPanelButton = editor?.querySelector("[data-create-ticket-panel]");
+  const editorStatus = editor?.querySelector("[data-ticket-editor-status]");
+  const management = document.querySelector("[data-ticket-management]");
+  const apiUrl = management?.dataset.ticketApi;
+  const panelList = document.querySelector("[data-ticket-panel-list]");
 
-    const setEditorStatus = (state, customText) => {
-      if (!editorStatus) return;
-      editorStatus.dataset.state = state;
-      editorStatus.textContent = customText || editorStatus.dataset[state] || "";
-    };
+  panelList?.addEventListener("click", (event) => {
+    const editButton = event.target.closest("[data-edit-ticket-panel]");
+    const panelCard = editButton?.closest("[data-ticket-panel-card]");
+    const detailBase = management?.dataset.panelDetailBase;
+    if (!panelCard || !detailBase) return;
+    window.location.assign(`${detailBase}/${encodeURIComponent(panelCard.dataset.panelId)}`);
+  });
 
-    const setSelectValue = (name, value) => {
-      const select = Array.from(form.querySelectorAll("[data-custom-select]"))
-        .find((item) => item.querySelector("[data-select-value]")?.name === name);
-      if (!select) return;
-      const input = select.querySelector("[data-select-value]");
-      const label = select.querySelector("[data-select-label]");
-      const options = Array.from(select.querySelectorAll("[role='option']"));
-      const selected = options.find((option) => option.dataset.optionValue === (value || ""));
-      input.value = selected?.dataset.optionValue || "";
-      options.forEach((option) => option.setAttribute("aria-selected", String(option === selected)));
-      if (selected) {
-        label.textContent = selected.querySelector("span")?.textContent?.trim() || "";
-        label.classList.remove("empty");
-      } else {
-        label.textContent = label.dataset.placeholder || "";
-        label.classList.add("empty");
+  const openCreateDialog = () => {
+    if (!editor || !form) return;
+    form.reset();
+    if (editorStatus) {
+      editorStatus.dataset.state = "ready";
+      editorStatus.textContent = editorStatus.dataset.ready || "";
+    }
+    editor.showModal();
+    editor.querySelector("[name='panel_name']")?.focus();
+  };
+
+  newPanelButton?.addEventListener("click", openCreateDialog);
+  editor?.querySelector("[data-close-ticket-editor]")?.addEventListener("click", () => editor.close());
+  editor?.addEventListener("click", (event) => {
+    if (event.target === editor) editor.close();
+  });
+
+  createPanelButton?.addEventListener("click", async () => {
+    if (!form?.reportValidity() || !apiUrl) return;
+    const channelInput = form.querySelector("[name='panel_channel_id']");
+    if (!channelInput?.value) {
+      if (editorStatus) {
+        editorStatus.dataset.state = "incomplete";
+        editorStatus.textContent = "Bitte wähle einen Textkanal für das Panel aus.";
       }
-    };
-
-    const makePanelCard = (panel) => {
-      const card = document.createElement("article");
-      card.className = "ticket-panel-row";
-      card.dataset.ticketPanelCard = "";
-      card.dataset.panelId = panel.panel_id;
-      card.dataset.panelName = panel.name;
-      card.dataset.categoryId = panel.category_id || "";
-      card.dataset.supportRoleId = panel.support_role_id || "";
-      card.dataset.panelChannelId = panel.panel_channel_id || "";
-      card.dataset.messageId = panel.message_id || "";
-
-      const title = document.createElement("strong");
-      title.dataset.panelCardName = "";
-      title.textContent = panel.name;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "ticket-edit-button";
-      button.dataset.editTicketPanel = "";
-      button.disabled = optionsUnavailable;
-      button.setAttribute("aria-label", `${strings.edit}: ${panel.name}`);
-      button.title = strings.edit;
-      button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>';
-      card.append(title, button);
-      return card;
-    };
-
-    const updatePanelCard = (panel) => {
-      let card = Array.from(panelList.querySelectorAll("[data-ticket-panel-card]"))
-        .find((item) => item.dataset.panelId === panel.panel_id);
-      if (!card) {
-        card = makePanelCard(panel);
-        panelList.insertBefore(card, newPanelButton);
-      }
-      card.dataset.panelName = panel.name;
-      card.dataset.categoryId = panel.category_id || "";
-      card.dataset.supportRoleId = panel.support_role_id || "";
-      card.dataset.panelChannelId = panel.panel_channel_id || "";
-      card.dataset.messageId = panel.message_id || "";
-      card.querySelector("[data-panel-card-name]").textContent = panel.name;
-      const editButton = card.querySelector("[data-edit-ticket-panel]");
-      editButton.setAttribute("aria-label", `${strings.edit}: ${panel.name}`);
-    };
-
-    const openEditor = (panel = null) => {
-      form.reset();
-      panelIdInput.value = panel?.panelId || "";
-      panelNameInput.value = panel?.name || "";
-      panelNameInput.placeholder = strings.namePlaceholder;
-      actionInput.value = "save_panel";
-      setSelectValue("category_id", panel?.categoryId || "");
-      setSelectValue("support_role_id", panel?.supportRoleId || "");
-      setSelectValue("panel_channel_id", panel?.panelChannelId || "");
-      const title = editor.querySelector("[data-ticket-editor-title]");
-      title.textContent = panel ? panel.name : strings.namePlaceholder;
-      setEditorStatus("ready");
-      editor.showModal();
-      panelNameInput.focus();
-    };
-
-    const savePanel = async (publish = false) => {
-      window.clearTimeout(saveTimer);
-      if (panelSavePromise) {
-        const pending = panelSavePromise;
-        const saved = await pending;
-        if (!saved) return false;
-        if (publish || form.dataset.changedDuringSave === "true") {
-          form.dataset.changedDuringSave = "false";
-          return savePanel(publish);
-        }
-        return true;
-      }
-
-      if (!form.reportValidity()) {
-        setEditorStatus("incomplete");
-        return false;
-      }
-      const missingSelect = Array.from(form.querySelectorAll("[data-required='true']"))
-        .some((input) => !input.value);
-      if (missingSelect) {
-        setEditorStatus("incomplete");
-        return false;
-      }
-
-      actionInput.value = publish ? "publish_panel" : "save_panel";
-      setEditorStatus("saving");
-      form.dataset.changedDuringSave = "false";
-      if (savePanelButton) savePanelButton.disabled = true;
-      if (publishPanelButton) publishPanelButton.disabled = true;
-      panelSavePromise = (async () => {
-        try {
-          const response = await fetch(apiUrl, {
-            method: "POST",
-            body: new FormData(form),
-            headers: { Accept: "application/json", "X-Wolf-Autosave": "true" },
-          });
-          const result = await response.json();
-          if (!response.ok || !result.ok) throw new Error(result.error || strings.saveFailed);
-          panelIdInput.value = result.panel.panel_id;
-          updatePanelCard(result.panel);
-          setEditorStatus("saved", publish ? strings.panelPublished : undefined);
-          return true;
-        } catch (error) {
-          console.error("[Dashboard] Ticket-Panel konnte nicht gespeichert werden:", error);
-          setEditorStatus("failed", error.message || strings.saveFailed);
-          return false;
-        } finally {
-          if (savePanelButton) savePanelButton.disabled = false;
-          if (publishPanelButton) publishPanelButton.disabled = false;
-        }
-      })();
-      const currentRequest = panelSavePromise;
-      const saved = await currentRequest;
-      if (panelSavePromise === currentRequest) panelSavePromise = undefined;
-      return saved;
-    };
-
-    panelList?.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-edit-ticket-panel]");
-      const card = button?.closest("[data-ticket-panel-card]");
-      if (!card || button.disabled) return;
-      openEditor({
-        panelId: card.dataset.panelId,
-        name: card.dataset.panelName,
-        categoryId: card.dataset.categoryId,
-        supportRoleId: card.dataset.supportRoleId,
-        panelChannelId: card.dataset.panelChannelId,
+      editor?.querySelector("[data-select-trigger]")?.focus();
+      return;
+    }
+    createPanelButton.disabled = true;
+    if (editorStatus) {
+      editorStatus.dataset.state = "saving";
+      editorStatus.textContent = editorStatus.dataset.saving || "";
+    }
+    try {
+      const response = await fetch(apiUrl, {
+        method: "POST",
+        body: new FormData(form),
+        headers: { Accept: "application/json" },
       });
-    });
-
-    newPanelButton?.addEventListener("click", () => openEditor());
-    editor?.querySelector("[data-close-ticket-editor]")?.addEventListener("click", () => editor.close());
-    editor?.addEventListener("click", (event) => {
-      if (event.target === editor) editor.close();
-    });
-    form?.addEventListener("submit", (event) => {
-      event.preventDefault();
-      void savePanel(false);
-    });
-    form?.addEventListener("input", () => {
-      if (panelSavePromise) form.dataset.changedDuringSave = "true";
-      setEditorStatus("ready");
-      window.clearTimeout(saveTimer);
-      saveTimer = window.setTimeout(() => void savePanel(false), 700);
-    });
-    form?.addEventListener("change", () => {
-      if (panelSavePromise) form.dataset.changedDuringSave = "true";
-      setEditorStatus("ready");
-      window.clearTimeout(saveTimer);
-      saveTimer = window.setTimeout(() => void savePanel(false), 300);
-    });
-    savePanelButton?.addEventListener("click", () => void savePanel(false));
-    publishPanelButton?.addEventListener("click", () => void savePanel(true));
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || "Das Panel konnte nicht erstellt werden.");
+      const detailBase = management?.dataset.panelDetailBase;
+      if (!detailBase) throw new Error("Die Panel-Editor-Adresse fehlt.");
+      window.location.assign(`${detailBase}/${encodeURIComponent(result.panel.panel_id)}`);
+    } catch (error) {
+      console.error("[Dashboard] Ticket-Panel konnte nicht erstellt werden:", error);
+      if (editorStatus) {
+        editorStatus.dataset.state = "failed";
+        editorStatus.textContent = error.message || editorStatus.dataset.failed || "Fehler beim Erstellen.";
+      }
+      createPanelButton.disabled = false;
+    }
+  });
 </script>
 
 <script>
@@ -1470,10 +1324,19 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .ticket-panels-card { overflow: hidden; border: 1px solid #30313b; border-radius: 9px; background: #15161c; }
   .ticket-panels-card > header { padding: 17px 22px; border-bottom: 1px solid #30313b; }
   .ticket-panels-card > header h2 { margin: 0; font-size: 14px; }
-  .ticket-archive-form { display: grid; max-width: 520px; gap: 10px; padding: 18px 22px; }
-  .ticket-archive-form p { margin: 0; color: #94929f; font-size: 11px; line-height: 1.65; }
-  .ticket-archive-form .field-label { margin: 2px 0 -4px; }
-  .ticket-archive-form .secondary-button { justify-self: start; margin-top: 4px; }
+  .ticket-rating-results { padding: 18px 22px 22px; border-top: 1px solid #30313b; }
+  .ticket-rating-summary { display: flex; flex-wrap: wrap; gap: 10px; }
+  .ticket-rating-summary article { min-width: 150px; padding: 12px 14px; border: 1px solid #30313b; border-radius: 8px; background: #111218; }
+  .ticket-rating-summary span, .ticket-rating-summary strong { display: block; }
+  .ticket-rating-summary span { color: #94929f; font-size: 9px; }
+  .ticket-rating-summary strong { margin-top: 5px; font-size: 17px; }
+  .ticket-rating-results h3 { margin: 20px 0 10px; font-size: 11px; }
+  .ticket-rating-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+  .ticket-rating-list li { display: grid; grid-template-columns: minmax(100px, auto) minmax(100px, 1fr) minmax(140px, auto) auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #30313b; border-radius: 7px; color: #94929f; font-size: 9px; }
+  .ticket-rating-list li strong { overflow: hidden; color: #dedce5; font-size: 10px; text-overflow: ellipsis; }
+  .ticket-rating-stars { color: #e8c66a; white-space: nowrap; }
+  .ticket-rating-list time { white-space: nowrap; }
+  .ticket-rating-empty { margin: 0; color: #94929f; font-size: 10px; }
   .ticket-panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 22px; }
   .ticket-panel-row, .ticket-new-panel-button { display: flex; min-height: 62px; align-items: center; justify-content: space-between; gap: 14px; padding: 0 16px; border: 1px solid #30313b; border-radius: 8px; color: #dedce5; background: #15161c; }
   .ticket-panel-row strong, .ticket-new-panel-button span { overflow: hidden; font-size: 12px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
@@ -1488,6 +1351,17 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .ticket-editor-dialog { width: min(520px, calc(100vw - 32px)); max-height: min(90vh, 760px); overflow: auto; padding: 0; border: 1px solid #393544; border-radius: 12px; color: #e5e3eb; background: #17171f; box-shadow: 0 24px 80px #000000a6; }
   .ticket-editor-dialog::backdrop { background: #08090dcc; backdrop-filter: blur(4px); }
   .ticket-editor-dialog form { padding: 22px; }
+  .ticket-create-hint { margin: 0 0 9px; color: #85838f; font-size: 10px; line-height: 1.5; }
+  .ticket-create-footer { display: flex; justify-content: flex-end; margin-top: 17px; padding-top: 15px; border-top: 1px solid #30313b; }
+  .ticket-create-submit { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 9px; padding: 0 17px 0 12px; border: 1px solid #9274e0; border-radius: 9px; color: #fff; background: linear-gradient(135deg, #8064d2, #6248a8); box-shadow: 0 5px 16px #674eb344; cursor: pointer; font: inherit; font-size: 11px; font-weight: 700; transition: background .16s ease, box-shadow .16s ease, transform .16s ease; }
+  .ticket-create-submit:hover:not(:disabled) { background: linear-gradient(135deg, #9276e6, #7157bc); box-shadow: 0 7px 20px #775dcc55; transform: translateY(-1px); }
+  .ticket-create-submit:focus-visible { outline: 2px solid #c1aaff; outline-offset: 3px; }
+  .ticket-create-submit:disabled { border-color: #494453; color: #aaa6b5; background: #292731; box-shadow: none; cursor: not-allowed; }
+  .ticket-create-plus { display: grid; width: 20px; height: 20px; place-items: center; border-radius: 6px; color: #fff; background: #ffffff24; font-size: 16px; line-height: 1; }
+  .ticket-editor-shared-settings { display: grid; gap: 8px; margin-top: 16px; padding: 15px; border: 1px solid #34313e; border-radius: 9px; background: #121319; }
+  .ticket-editor-shared-settings > p, .ticket-editor-shared-settings > small { margin: 0; color: #85838f; font-size: 9px; line-height: 1.6; }
+  .ticket-editor-shared-settings .toggle-row { margin: 6px 0 0; }
+  .ticket-editor-shared-settings .field-label { margin-top: 7px; }
   .ticket-editor-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
   .ticket-editor-header h2 { margin: 7px 0 0; font-size: 18px; }
   .ticket-editor-close { width: 32px; height: 32px; border: 1px solid #34323f; border-radius: 7px; color: #aaa6b5; background: #20212a; cursor: pointer; font: inherit; font-size: 20px; line-height: 1; }
@@ -1502,6 +1376,8 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
     .warning-automation-grid { grid-template-columns: 1fr; }
     .moderation-permission-field p { min-height: 0; }
     .ticket-panel-grid { grid-template-columns: 1fr; padding: 14px; }
+    .ticket-rating-list li { grid-template-columns: 1fr auto; }
+    .ticket-rating-list time { grid-column: 2; grid-row: 1; }
     .ticket-editor-actions { align-items: stretch; flex-direction: column; }
     .ticket-editor-actions .ticket-actions { flex-direction: column; }
     .ticket-editor-actions button { width: 100%; }

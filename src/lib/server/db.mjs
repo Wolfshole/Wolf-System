@@ -78,6 +78,7 @@ if (useMysql) {
       log_channel_id TEXT,
       report_channel_id TEXT,
       ticket_transcript_channel_id TEXT,
+      ticket_transcripts_enabled INTEGER NOT NULL DEFAULT 1,
       moderation_roles_json TEXT NOT NULL DEFAULT '{}',
       moderation_settings_json TEXT NOT NULL DEFAULT '{}',
       modules_json TEXT NOT NULL DEFAULT '{}',
@@ -100,9 +101,38 @@ if (useMysql) {
       support_role_id TEXT,
       panel_channel_id TEXT,
       message_id TEXT,
+      settings_json TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS guild_ticket_panels_guild_idx ON guild_ticket_panels (guild_id);
+
+    CREATE TABLE IF NOT EXISTS ticket_transcripts (
+      transcript_id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      requester_id TEXT,
+      ticket_name TEXT NOT NULL,
+      closed_reason TEXT NOT NULL,
+      html TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS guild_ticket_rating_settings (
+      guild_id TEXT PRIMARY KEY,
+      enabled INTEGER NOT NULL DEFAULT 0,
+      question TEXT NOT NULL DEFAULT 'Wie zufrieden bist du mit unserem Support?',
+      channel_id TEXT,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS ticket_ratings (
+      transcript_id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS ticket_ratings_guild_time_idx
+      ON ticket_ratings (guild_id, created_at);
 
     CREATE TABLE IF NOT EXISTS guild_team_config (
       guild_id TEXT PRIMARY KEY,
@@ -196,6 +226,23 @@ if (useMysql) {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (guild_id, ticket_channel_id)
     );
+    CREATE TABLE IF NOT EXISTS team_workspace_items (
+      workspace_item_id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      item_type TEXT NOT NULL,
+      created_by TEXT,
+      is_anonymous INTEGER NOT NULL DEFAULT 0,
+      title TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      start_at TEXT,
+      end_at TEXT,
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS team_workspace_items_guild_type_time_idx
+      ON team_workspace_items (guild_id, item_type, created_at DESC);
     CREATE TABLE IF NOT EXISTS moderation_activity (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       guild_id TEXT NOT NULL,
@@ -347,6 +394,15 @@ if (useMysql) {
   if (!guildSettingsColumns.has("ticket_transcript_channel_id")) {
     sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN ticket_transcript_channel_id TEXT");
   }
+  if (!guildSettingsColumns.has("ticket_transcripts_enabled")) {
+    sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN ticket_transcripts_enabled INTEGER NOT NULL DEFAULT 1");
+  }
+  const transcriptColumns = new Set(
+    sqliteDatabase.prepare("PRAGMA table_info(ticket_transcripts)").all().map((column) => column.name),
+  );
+  if (!transcriptColumns.has("requester_id")) {
+    sqliteDatabase.exec("ALTER TABLE ticket_transcripts ADD COLUMN requester_id TEXT");
+  }
   if (!guildSettingsColumns.has("moderation_roles_json")) {
     sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN moderation_roles_json TEXT NOT NULL DEFAULT '{}'");
   }
@@ -361,6 +417,12 @@ if (useMysql) {
   }
   if (!sessionColumns.has("guilds_synced_at")) {
     sqliteDatabase.exec("ALTER TABLE dashboard_sessions ADD COLUMN guilds_synced_at INTEGER NOT NULL DEFAULT 0");
+  }
+  const ticketPanelColumns = new Set(
+    sqliteDatabase.prepare("PRAGMA table_info(guild_ticket_panels)").all().map((column) => column.name),
+  );
+  if (!ticketPanelColumns.has("settings_json")) {
+    sqliteDatabase.exec("ALTER TABLE guild_ticket_panels ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'");
   }
   sqliteDatabase.exec(`
     INSERT OR IGNORE INTO guild_ticket_panels (
@@ -387,6 +449,7 @@ if (useMysql) {
       log_channel_id VARCHAR(32) NULL,
       report_channel_id VARCHAR(32) NULL,
       ticket_transcript_channel_id VARCHAR(32) NULL,
+      ticket_transcripts_enabled TINYINT NOT NULL DEFAULT 1,
       moderation_roles_json LONGTEXT NULL,
       moderation_settings_json LONGTEXT NULL,
       modules_json LONGTEXT NOT NULL,
@@ -418,8 +481,35 @@ if (useMysql) {
       support_role_id VARCHAR(32) NULL,
       panel_channel_id VARCHAR(32) NULL,
       message_id VARCHAR(32) NULL,
+      settings_json LONGTEXT NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       KEY guild_ticket_panels_guild_idx (guild_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS ticket_transcripts (
+      transcript_id CHAR(36) PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      channel_id VARCHAR(32) NOT NULL,
+      requester_id VARCHAR(32) NULL,
+      ticket_name VARCHAR(100) NOT NULL,
+      closed_reason VARCHAR(1000) NOT NULL,
+      html LONGTEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY ticket_transcripts_created_idx (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_ticket_rating_settings (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      enabled TINYINT NOT NULL DEFAULT 0,
+      question VARCHAR(200) NOT NULL DEFAULT 'Wie zufrieden bist du mit unserem Support?',
+      channel_id VARCHAR(32) NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS ticket_ratings (
+      transcript_id CHAR(36) PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      rating TINYINT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY ticket_ratings_guild_time_idx (guild_id, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS guild_team_config (
       guild_id VARCHAR(32) PRIMARY KEY,
@@ -508,6 +598,22 @@ if (useMysql) {
       assigned_by VARCHAR(32) NOT NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (guild_id, ticket_channel_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS team_workspace_items (
+      workspace_item_id CHAR(36) PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      item_type VARCHAR(32) NOT NULL,
+      created_by VARCHAR(32) NULL,
+      is_anonymous TINYINT NOT NULL DEFAULT 0,
+      title VARCHAR(200) NOT NULL DEFAULT '',
+      body LONGTEXT NOT NULL,
+      status VARCHAR(24) NOT NULL DEFAULT 'open',
+      start_at DATETIME NULL,
+      end_at DATETIME NULL,
+      metadata_json LONGTEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      KEY team_workspace_items_guild_type_time_idx (guild_id, item_type, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS moderation_activity (
       id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -609,6 +715,26 @@ if (useMysql) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ];
   for (const statement of mysqlTables) await mysqlPool.query(statement);
+  const [ticketPanelSettingsColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'guild_ticket_panels'
+      AND column_name = 'settings_json'
+  `);
+  if (Number(ticketPanelSettingsColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE guild_ticket_panels ADD COLUMN settings_json LONGTEXT NULL AFTER message_id");
+  }
+  const [ticketTranscriptRequesterColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'ticket_transcripts'
+      AND column_name = 'requester_id'
+  `);
+  if (Number(ticketTranscriptRequesterColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE ticket_transcripts ADD COLUMN requester_id VARCHAR(32) NULL AFTER channel_id");
+  }
   const [teamPositionColumns] = await mysqlPool.query(`
     SELECT COUNT(*) AS column_count
     FROM information_schema.columns
@@ -660,6 +786,16 @@ if (useMysql) {
   `);
   if (Number(ticketTranscriptChannelColumns[0].column_count) === 0) {
     await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN ticket_transcript_channel_id VARCHAR(32) NULL");
+  }
+  const [ticketTranscriptsEnabledColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'guild_settings'
+      AND column_name = 'ticket_transcripts_enabled'
+  `);
+  if (Number(ticketTranscriptsEnabledColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN ticket_transcripts_enabled TINYINT NOT NULL DEFAULT 1");
   }
   const [moderationRoleColumns] = await mysqlPool.query(`
     SELECT COUNT(*) AS column_count
@@ -767,7 +903,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     guild_settings: [
       "guild_id", "welcome_enabled", "welcome_channel_id", "welcome_message",
       "leave_enabled", "leave_channel_id", "leave_message", "log_channel_id",
-      "report_channel_id", "ticket_transcript_channel_id", "moderation_roles_json", "moderation_settings_json",
+      "report_channel_id", "ticket_transcript_channel_id", "ticket_transcripts_enabled", "moderation_roles_json", "moderation_settings_json",
       "modules_json", "updated_at",
     ],
     guild_ticket_settings: [
@@ -775,8 +911,13 @@ export async function migrateSqliteToMysql(sourcePath) {
     ],
     guild_ticket_panels: [
       "panel_id", "guild_id", "name", "category_id", "support_role_id",
-      "panel_channel_id", "message_id", "updated_at",
+      "panel_channel_id", "message_id", "settings_json", "updated_at",
     ],
+    ticket_transcripts: [
+      "transcript_id", "guild_id", "channel_id", "requester_id", "ticket_name", "closed_reason", "html", "created_at",
+    ],
+    guild_ticket_rating_settings: ["guild_id", "enabled", "question", "channel_id", "updated_at"],
+    ticket_ratings: ["transcript_id", "guild_id", "user_id", "rating", "created_at"],
     guild_team_config: ["guild_id", "lead_role_ids_json", "rank_role_ids_json", "updated_at"],
     guild_team_features: ["guild_id", "feature_key", "enabled", "updated_at"],
     team_member_status: ["guild_id", "user_id", "status", "note", "updated_at"],
@@ -799,6 +940,10 @@ export async function migrateSqliteToMysql(sourcePath) {
     ],
     team_ticket_assignments: [
       "guild_id", "ticket_channel_id", "user_id", "assigned_by", "updated_at",
+    ],
+    team_workspace_items: [
+      "workspace_item_id", "guild_id", "item_type", "created_by", "is_anonymous",
+      "title", "body", "status", "start_at", "end_at", "metadata_json", "created_at", "updated_at",
     ],
     moderation_activity: [
       "id", "guild_id", "moderator_id", "target_id", "action", "reason", "created_at",
@@ -828,6 +973,9 @@ export async function migrateSqliteToMysql(sourcePath) {
     guild_settings: ["guild_id"],
     guild_ticket_settings: ["guild_id"],
     guild_ticket_panels: ["panel_id"],
+    ticket_transcripts: ["transcript_id"],
+    guild_ticket_rating_settings: ["guild_id"],
+    ticket_ratings: ["transcript_id"],
     guild_team_config: ["guild_id"],
     guild_team_features: ["guild_id", "feature_key"],
     team_member_status: ["guild_id", "user_id"],
@@ -836,6 +984,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     team_applications: ["application_id"],
     team_probations: ["probation_id"],
     team_ticket_assignments: ["guild_id", "ticket_channel_id"],
+    team_workspace_items: ["workspace_item_id"],
     moderation_activity: ["id"],
     dashboard_sessions: ["session_hash"],
     oauth_states: ["state_hash"],
@@ -854,6 +1003,9 @@ export async function migrateSqliteToMysql(sourcePath) {
     "guild_settings.log_channel_id": null,
     "guild_settings.report_channel_id": null,
     "guild_settings.ticket_transcript_channel_id": null,
+    "guild_settings.ticket_transcripts_enabled": 1,
+    "guild_ticket_panels.settings_json": "{}",
+    "ticket_transcripts.requester_id": null,
     "guild_settings.moderation_roles_json": "{}",
     "guild_settings.moderation_settings_json": "{}",
     "team_positions.is_internal": 0,
@@ -875,6 +1027,8 @@ export async function migrateSqliteToMysql(sourcePath) {
         if (
           table === "guild_ticket_settings" ||
           table === "temporary_bans" ||
+          table === "guild_ticket_rating_settings" ||
+          table === "ticket_ratings" ||
           table.startsWith("guild_team_") ||
           table.startsWith("team_") ||
           table === "moderation_activity"
@@ -989,6 +1143,7 @@ export async function getGuildSettings(guildId) {
       log_channel_id: null,
       report_channel_id: null,
       ticket_transcript_channel_id: null,
+      ticket_transcripts_enabled: true,
       moderation_roles: {},
       moderation_settings: { ...defaultModerationSettings },
       modules: {},
@@ -1005,6 +1160,7 @@ export async function getGuildSettings(guildId) {
     log_channel_id: row.log_channel_id,
     report_channel_id: row.report_channel_id,
     ticket_transcript_channel_id: row.ticket_transcript_channel_id,
+    ticket_transcripts_enabled: row.ticket_transcripts_enabled === undefined ? true : Boolean(row.ticket_transcripts_enabled),
     moderation_roles: JSON.parse(row.moderation_roles_json || "{}"),
     moderation_settings: parseModerationSettings(row.moderation_settings_json),
     modules: JSON.parse(row.modules_json),
@@ -1049,7 +1205,7 @@ export async function saveGuildTicketSettings(guildId, settings) {
 
 export async function getGuildTicketPanels(guildId) {
   return selectMany(
-    `SELECT panel_id, guild_id, name, category_id, support_role_id, panel_channel_id, message_id
+    `SELECT panel_id, guild_id, name, category_id, support_role_id, panel_channel_id, message_id, settings_json
      FROM guild_ticket_panels WHERE guild_id = ? ORDER BY updated_at ASC, panel_id ASC`,
     [guildId],
   );
@@ -1059,14 +1215,15 @@ export async function saveGuildTicketPanel(guildId, panel) {
   if (mysqlPool) {
     await execute(`
       INSERT INTO guild_ticket_panels (
-        panel_id, guild_id, name, category_id, support_role_id, panel_channel_id, message_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        panel_id, guild_id, name, category_id, support_role_id, panel_channel_id, message_id, settings_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         name = VALUES(name),
         category_id = VALUES(category_id),
         support_role_id = VALUES(support_role_id),
         panel_channel_id = VALUES(panel_channel_id),
-        message_id = VALUES(message_id)
+        message_id = VALUES(message_id),
+        settings_json = VALUES(settings_json)
     `, [
       panel.panel_id,
       guildId,
@@ -1075,20 +1232,22 @@ export async function saveGuildTicketPanel(guildId, panel) {
       panel.support_role_id,
       panel.panel_channel_id,
       panel.message_id ?? null,
+      JSON.stringify(panel.settings || {}),
     ]);
     return;
   }
 
   await execute(`
     INSERT INTO guild_ticket_panels (
-      panel_id, guild_id, name, category_id, support_role_id, panel_channel_id, message_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      panel_id, guild_id, name, category_id, support_role_id, panel_channel_id, message_id, settings_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(panel_id) DO UPDATE SET
       name = excluded.name,
       category_id = excluded.category_id,
       support_role_id = excluded.support_role_id,
       panel_channel_id = excluded.panel_channel_id,
       message_id = excluded.message_id,
+      settings_json = excluded.settings_json,
       updated_at = CURRENT_TIMESTAMP
   `, [
     panel.panel_id,
@@ -1098,7 +1257,106 @@ export async function saveGuildTicketPanel(guildId, panel) {
     panel.support_role_id,
     panel.panel_channel_id,
     panel.message_id ?? null,
+    JSON.stringify(panel.settings || {}),
   ]);
+}
+
+export async function deleteGuildTicketPanel(guildId, panelId) {
+  await execute("DELETE FROM guild_ticket_panels WHERE guild_id = ? AND panel_id = ?", [guildId, panelId]);
+}
+
+export async function saveTicketTranscript(transcript) {
+  await execute(`
+    INSERT INTO ticket_transcripts (
+      transcript_id, guild_id, channel_id, requester_id, ticket_name, closed_reason, html
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `, [
+    transcript.transcriptId,
+    transcript.guildId,
+    transcript.channelId,
+    transcript.requesterId || null,
+    transcript.ticketName,
+    transcript.closedReason,
+    transcript.html,
+  ]);
+}
+
+export async function getTicketTranscript(transcriptId) {
+  return selectOne(
+    `SELECT transcript_id, guild_id, requester_id, ticket_name, closed_reason, html, created_at
+     FROM ticket_transcripts WHERE transcript_id = ?`,
+    [transcriptId],
+  );
+}
+
+export async function getTicketTranscriptForRating(transcriptId) {
+  return selectOne(
+    `SELECT transcript_id, guild_id, requester_id, ticket_name
+     FROM ticket_transcripts WHERE transcript_id = ?`,
+    [transcriptId],
+  );
+}
+
+export async function getGuildTicketRatingSettings(guildId) {
+  const row = await selectOne(
+    "SELECT enabled, question, channel_id FROM guild_ticket_rating_settings WHERE guild_id = ?",
+    [guildId],
+  );
+  return {
+    enabled: Boolean(row?.enabled),
+    question: row?.question || "Wie zufrieden bist du mit unserem Support?",
+    channel_id: row?.channel_id || null,
+  };
+}
+
+export async function saveGuildTicketRatingSettings(guildId, settings) {
+  const values = [guildId, settings.enabled ? 1 : 0, settings.question, settings.channelId || null];
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_ticket_rating_settings (guild_id, enabled, question, channel_id)
+      VALUES (?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), question = VALUES(question),
+        channel_id = VALUES(channel_id)
+    `, values);
+    return;
+  }
+  await execute(`
+    INSERT INTO guild_ticket_rating_settings (guild_id, enabled, question, channel_id)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET enabled = excluded.enabled,
+      question = excluded.question, channel_id = excluded.channel_id,
+      updated_at = CURRENT_TIMESTAMP
+  `, values);
+}
+
+export async function saveTicketRating({ transcriptId, guildId, userId, rating }) {
+  const values = [transcriptId, guildId, userId, rating];
+  const result = await execute(mysqlPool
+    ? `INSERT IGNORE INTO ticket_ratings (transcript_id, guild_id, user_id, rating)
+       VALUES (?, ?, ?, ?)`
+    : `INSERT OR IGNORE INTO ticket_ratings (transcript_id, guild_id, user_id, rating)
+       VALUES (?, ?, ?, ?)`, values);
+  return mysqlPool ? result.affectedRows > 0 : result.changes > 0;
+}
+
+export async function getGuildTicketRatingSummary(guildId) {
+  const totals = await selectOne(
+    "SELECT COUNT(*) AS count, AVG(rating) AS average FROM ticket_ratings WHERE guild_id = ?",
+    [guildId],
+  );
+  const ratings = await selectMany(`
+    SELECT r.transcript_id, r.user_id, r.rating, r.created_at, t.ticket_name
+    FROM ticket_ratings r
+    LEFT JOIN ticket_transcripts t ON t.transcript_id = r.transcript_id
+    WHERE r.guild_id = ?
+    ORDER BY r.created_at DESC
+    LIMIT 100
+  `, [guildId]);
+  return {
+    count: Number(totals?.count || 0),
+    average: Number(totals?.average || 0),
+    ratings,
+  };
 }
 
 export async function getGuildTeamConfig(guildId) {
@@ -1230,6 +1488,54 @@ export async function getTeamPositions(guildId, openOnly = false) {
     WHERE guild_id = ?${openOnly ? " AND is_open = 1" : ""}
     ORDER BY created_at DESC
   `, [guildId]);
+}
+
+export async function getTeamWorkspaceItems(guildId, itemType = null, createdBy = null) {
+  const clauses = ["guild_id = ?"];
+  const values = [guildId];
+  if (itemType) { clauses.push("item_type = ?"); values.push(itemType); }
+  if (createdBy) { clauses.push("created_by = ?"); values.push(createdBy); }
+  const rows = await selectMany(`
+    SELECT workspace_item_id, guild_id, item_type, created_by, is_anonymous,
+      title, body, status, start_at, end_at, metadata_json, created_at, updated_at
+    FROM team_workspace_items
+    WHERE ${clauses.join(" AND ")}
+    ORDER BY COALESCE(start_at, created_at) DESC, created_at DESC
+    LIMIT 500
+  `, values);
+  return rows.map((row) => {
+    let metadata = {};
+    try { metadata = JSON.parse(row.metadata_json || "{}"); } catch { metadata = {}; }
+    return { ...row, is_anonymous: Boolean(row.is_anonymous), metadata };
+  });
+}
+
+export async function createTeamWorkspaceItem(item) {
+  await execute(`
+    INSERT INTO team_workspace_items (
+      workspace_item_id, guild_id, item_type, created_by, is_anonymous,
+      title, body, status, start_at, end_at, metadata_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `, [
+    item.id, item.guildId, item.type, item.createdBy || null, item.isAnonymous ? 1 : 0,
+    item.title || "", item.body || "", item.status || "open", item.startAt || null,
+    item.endAt || null, JSON.stringify(item.metadata || {}),
+  ]);
+}
+
+export async function updateTeamWorkspaceItem(guildId, itemId, updates) {
+  const result = await execute(`
+    UPDATE team_workspace_items SET title = ?, body = ?, status = ?, start_at = ?, end_at = ?,
+      metadata_json = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE guild_id = ? AND workspace_item_id = ?
+  `, [updates.title || "", updates.body || "", updates.status || "open", updates.startAt || null,
+    updates.endAt || null, JSON.stringify(updates.metadata || {}), guildId, itemId]);
+  return mysqlPool ? result.affectedRows : result.changes;
+}
+
+export async function deleteTeamWorkspaceItem(guildId, itemId) {
+  const result = await execute("DELETE FROM team_workspace_items WHERE guild_id = ? AND workspace_item_id = ?", [guildId, itemId]);
+  return mysqlPool ? result.affectedRows : result.changes;
 }
 
 export async function getTeamPosition(guildId, positionId) {
@@ -1584,6 +1890,28 @@ export async function saveGuildTicketTranscriptChannel(guildId, channelId) {
       ticket_transcript_channel_id = excluded.ticket_transcript_channel_id,
       updated_at = CURRENT_TIMESTAMP
   `, [guildId, channelId]);
+}
+
+export async function saveGuildTicketTranscriptSettings(guildId, { enabled, channelId }) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_settings (
+        guild_id, ticket_transcript_channel_id, ticket_transcripts_enabled, welcome_message, leave_message, modules_json
+      ) VALUES (?, ?, ?, '👋 Willkommen {user}!', '😢 {user} hat den Server verlassen.', '{}')
+      ON DUPLICATE KEY UPDATE
+        ticket_transcript_channel_id = VALUES(ticket_transcript_channel_id),
+        ticket_transcripts_enabled = VALUES(ticket_transcripts_enabled)
+    `, [guildId, channelId || null, enabled ? 1 : 0]);
+    return;
+  }
+  await execute(`
+    INSERT INTO guild_settings (guild_id, ticket_transcript_channel_id, ticket_transcripts_enabled, updated_at)
+    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      ticket_transcript_channel_id = excluded.ticket_transcript_channel_id,
+      ticket_transcripts_enabled = excluded.ticket_transcripts_enabled,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, channelId || null, enabled ? 1 : 0]);
 }
 
 export async function saveGuildModerationRoles(guildId, moderationRoles) {

@@ -17,7 +17,7 @@ const path = `/team-dashboard/${guild.id}`;
 const mainNav = [
   { id: "start", label: "Start", icon: "⌂", href: path },
   { id: "meins", label: "Meins", icon: "♙", href: `${path}/meins` },
-  { id: "posteingang", label: "Posteingang", icon: "▣", href: `${path}/posteingang` },
+  { id: "kummerkasten", label: "Kummerkasten", icon: "▣", href: `${path}/kummerkasten` },
   { id: "kalender", label: "Kalender", icon: "▦", href: `${path}/kalender` },
   { id: "dokumente", label: "Dokumente", icon: "▱", href: `${path}/dokumente` },
 ];
@@ -41,7 +41,6 @@ const navGroups = [
       { id: "team", label: "Teamliste", icon: "♧" },
       { id: "probezeiten", label: "Probezeiten", icon: "◷" },
       { id: "abwesenheiten", label: "Abwesenheiten", icon: "◷" },
-      { id: "kummerkasten", label: "Kummerkasten", icon: "▣" },
       { id: "verwarnungen", label: "Verwarnungen", icon: "⚑" },
     ],
   },
@@ -87,7 +86,6 @@ const breadcrumbGroup = navGroups.find((group) => group.items.some((item) => ite
           {mainNav.map((item) => (
             <a class:list={["nav-item", { active: activePage === item.id }]} href={item.href} aria-current={activePage === item.id ? "page" : undefined}>
               <span>{item.icon}</span><span class="nav-label">{item.label}</span>
-              {item.id === "posteingang" && pendingCount > 0 ? <small>{pendingCount}</small> : null}
             </a>
           ))}
           {navGroups.map((group) => {

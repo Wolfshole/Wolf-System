@@ -40,6 +40,10 @@ async function getGuildSettings(guildId) {
       tickets: {
         ...(s.tickets || {}),
         transcriptChannelId: s.ticket_transcript_channel_id || null,
+        transcriptsEnabled: s.ticket_transcripts_enabled !== false,
+        ratingEnabled: Boolean(s.tickets?.rating?.enabled),
+        ratingQuestion: s.tickets?.rating?.question || "Wie zufrieden bist du mit unserem Support?",
+        ratingChannelId: s.tickets?.rating?.channelId || null,
       },
       modules: s.modules || {},
     };
@@ -211,6 +215,40 @@ async function getDueTemporaryBans() {
   }
 }
 
+async function storeTicketTranscript({ guildId, channelId, requesterId, ticketName, closedReason, html }) {
+  try {
+    const response = await client.post("/api/internal/ticket-transcripts", {
+      guildId,
+      channelId,
+      requesterId,
+      ticketName,
+      closedReason,
+      html,
+    }, {
+      maxBodyLength: 5 * 1024 * 1024,
+      maxContentLength: 5 * 1024 * 1024,
+    });
+    return response.data.transcriptId;
+  } catch (error) {
+    console.error(`[Ticket] Transcript konnte nicht gespeichert werden (${channelId}):`, error.message);
+    throw error;
+  }
+}
+
+async function submitTicketRating(transcriptId, userId, rating) {
+  try {
+    const response = await client.post("/api/internal/ticket-ratings", {
+      transcriptId,
+      userId,
+      rating,
+    });
+    return response.data;
+  } catch (error) {
+    console.error(`[Ticket] Bewertung konnte nicht gespeichert werden (${transcriptId}):`, error.message);
+    throw error;
+  }
+}
+
 async function scheduleTemporaryBan(guildId, userId, expiresAt) {
   try {
     await client.post("/api/internal/temporary-bans", {
@@ -260,6 +298,8 @@ module.exports = {
   syncBotGuilds,
   storeWarning,
   getDueTemporaryBans,
+  storeTicketTranscript,
+  submitTicketRating,
   scheduleTemporaryBan,
   removeTemporaryBan,
   getWarnings,

@@ -134,13 +134,21 @@ import LegalLayout from "../components/LegalLayout.astro";
       ersetzt keine solche Vereinbarung.
     </p>
     <p>
-      Bei geschlossenen Tickets erstellt Wolf ein HTML-Transcript der letzten
-      höchstens 1.000 Nachrichten. Eine Kopie wird im vom Serverteam festgelegten
-      Archivkanal für das Support-Team hinterlegt; eine weitere wird per Discord-DM
-      an den Ticket-Ersteller gesendet. Nach erfolgreicher Archivierung löscht Wolf
-      den Ticketkanal. Discord verarbeitet und speichert diese Dateien nach den
-      eigenen Bedingungen. Bei sehr großen Transcript-Dateien können ältere
-      Nachrichten zusätzlich ausgelassen werden.
+      Beim Schließen eines Tickets wird der angegebene Schließungsgrund zusammen
+      mit einem Transcript der letzten höchstens 1.000 Nachrichten gespeichert.
+      Im Archivkanal und in einer Discord-DM an den Ticket-Ersteller veröffentlicht
+      Wolf eine Embed-Nachricht mit einem Link zur Transcript-Seite. Die Transcript-Daten
+      werden in der für das Dashboard konfigurierten Datenbank gespeichert; Personen
+      mit dem Transcript-Link können die Seite aufrufen. Nach erfolgreicher Archivierung
+      löscht Wolf den Ticketkanal. Bei sehr großen Transcripts können ältere Nachrichten
+      ausgelassen werden.
+    </p>
+    <p>
+      Wenn Serveradministratoren Ticket-Bewertungen aktivieren, kann der Ticket-Ersteller
+      nach dem Schließen eine Bewertung von einem bis fünf Sternen abgeben. Die Bewertung,
+      Discord-Nutzer-ID und Ticketbezeichnung werden in der Dashboard-Datenbank gespeichert;
+      neue Bewertungen werden zusätzlich im ausgewählten Zielkanal veröffentlicht. Für
+      Bewertungen ist derzeit keine automatische Löschfrist eingerichtet.
     </p>
     <p>
       Servereinstellungen, Verwarnungen und Profilangaben haben derzeit keine

@@ -1,5 +1,6 @@
 import {
   getGuildSettings,
+  getGuildTicketRatingSettings,
   getGuildTicketPanels,
 } from "../../../lib/server/db.mjs";
 import { botApiAuthorized } from "../../../lib/server/bot-api.mjs";
@@ -14,10 +15,17 @@ export async function GET({ request, params }) {
     return new Response("Ungültige Server-ID.", { status: 400 });
   }
 
-  const [settings, panels] = await Promise.all([
+  const [settings, panels, rating] = await Promise.all([
     getGuildSettings(params.guildId),
     getGuildTicketPanels(params.guildId),
+    getGuildTicketRatingSettings(params.guildId),
   ]);
+  const botPanels = panels.map((panel) => {
+    let panelSettings = {};
+    try { panelSettings = JSON.parse(panel.settings_json || "{}"); } catch { panelSettings = {}; }
+    const { settings_json, ...panelData } = panel;
+    return { ...panelData, settings: panelSettings };
+  });
   return Response.json({
     welcome: settings.welcome_enabled,
     welcome_enabled: settings.welcome_enabled,
@@ -29,12 +37,18 @@ export async function GET({ request, params }) {
     log_channel_id: settings.log_channel_id,
     report_channel_id: settings.report_channel_id,
     ticket_transcript_channel_id: settings.ticket_transcript_channel_id,
+    ticket_transcripts_enabled: settings.ticket_transcripts_enabled,
     moderation_roles: settings.moderation_roles,
     moderation_settings: settings.moderation_settings,
     modules: settings.modules,
     tickets: {
       enabled: settings.modules.tickets !== false,
-      panels,
+      panels: botPanels,
+      rating: {
+        enabled: rating.enabled,
+        question: rating.question,
+        channelId: rating.channel_id,
+      },
     },
   });
 }
