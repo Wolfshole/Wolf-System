@@ -1,0 +1,370 @@
+---
+import DashboardLayout from "../../../components/DashboardLayout.astro";
+import {
+  fetchBotRoles,
+  hasManageGuildPermission,
+  readDashboardSession,
+} from "../../../lib/server/auth.mjs";
+import {
+  getBotGuilds,
+  getGuildTeamCareerSettings,
+  getGuildTeamConfig,
+  getUserPreferences,
+} from "../../../lib/server/db.mjs";
+import { allTeamPermissionKeys, teamPermissionDefinitions } from "../../../lib/team-careers.mjs";
+
+export const prerender = false;
+
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId } = Astro.params;
+if (!/^\d{17,20}$/.test(guildId || "")) return new Response("Ungültiger Server.", { status: 404 });
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+if (!manageableGuild || !hasManageGuildPermission(manageableGuild)) {
+  return new Response("Nur Server-Admins dürfen Laufbahnen und Rechtegruppen bearbeiten.", { status: 403 });
+}
+const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const [teamConfig, savedSettings, roles, preferences] = await Promise.all([
+  getGuildTeamConfig(guildId),
+  getGuildTeamCareerSettings(guildId),
+  fetchBotRoles(guildId),
+  getUserPreferences(session.user.id),
+]);
+const defaultGroupId = "legacy-team-access";
+const hasSavedSettings = savedSettings.groups.length > 0 || savedSettings.careers.length > 0;
+const settings = hasSavedSettings
+  ? savedSettings
+  : {
+    groups: [{ id: defaultGroupId, name: "Team", permissions: allTeamPermissionKeys }],
+    careers: teamConfig.rankRoleIds.map((roleId, index) => ({
+      id: `legacy-career-${index + 1}`,
+      name: roles.find((role) => role.id === roleId)?.name || `Laufbahn ${index + 1}`,
+      roleId,
+      permissionGroupId: defaultGroupId,
+      position: index,
+    })),
+  };
+const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: botGuild.icon || manageableGuild.icon };
+---
+
+<DashboardLayout user={session.user} preferences={preferences} title={`Laufbahnen & Rechte · ${guild.name}`}>
+  <main class="career-admin" data-career-admin data-api={`/api/dashboard/${guildId}/team`} data-roles={JSON.stringify(roles)} data-settings={JSON.stringify(settings)} data-permission-definitions={JSON.stringify(teamPermissionDefinitions)}>
+    <header class="career-heading">
+      <div>
+        <a class="career-back" href={`/dashboard/${guildId}/teamverwaltung`}>← Zur Übersicht</a>
+        <div class="career-title-row"><span class="career-title-icon">♧</span><div><h1>Laufbahnen &amp; Rechtegruppen</h1><p>Laufbahnen legen Ränge und Reihenfolge fest. Rechtegruppen bestimmen, was jemand im Team-Dashboard sehen und dürfen kann.</p></div></div>
+      </div>
+      <a class="career-open-dashboard" href={`/team-dashboard/${guildId}`} target="_blank" rel="noreferrer">↗ Im Team-Dashboard öffnen</a>
+    </header>
+
+    <section class="career-explainer">
+      <header><h2>So hängt es zusammen</h2></header>
+      <div class="career-flow">
+        <article><span>@</span><div><strong>Discord-Rolle</strong><p>Wer die Teamrolle und die Rolle einer Laufbahn hat, gehört zum Team.</p></div></article>
+        <b aria-hidden="true">→</b>
+        <article><span>♙</span><div><strong>Laufbahn</strong><p>Legt den Rang und seine Reihenfolge fest. Beförderungen und Rückstufungen folgen dieser Reihenfolge.</p></div></article>
+        <b aria-hidden="true">→</b>
+        <article><span>♧</span><div><strong>Rechtegruppe</strong><p>Bestimmt, welche Bereiche jemand im Team-Dashboard öffnen darf. Mehrere Laufbahnen können dieselbe Gruppe nutzen.</p></div></article>
+      </div>
+      <p class="career-flow-note">Lege zuerst Rechtegruppen an und weise dann jeder Laufbahn eine davon zu. Die Reihenfolge der Laufbahnen änderst du oben rechts in ihrer Karte.</p>
+    </section>
+
+    <section class="career-section">
+      <header class="career-section-heading"><div><h2>Rechtegruppen</h2><p>Fasse Dashboard-Rechte zusammen und verwende sie für eine oder mehrere Laufbahnen.</p></div></header>
+      <div class="rights-grid" data-rights-grid>
+        {settings.groups.map((group) => {
+          const careers = settings.careers.filter((career) => career.permissionGroupId === group.id);
+          return <article class="rights-card" data-rights-card={group.id}>
+            <div><strong>{group.name}</strong><small>{careers.length} {careers.length === 1 ? "Laufbahn" : "Laufbahnen"} · {group.permissions.length} Rechte</small></div>
+            <button type="button" class="icon-action" data-edit-group={group.id} aria-label={`${group.name} bearbeiten`}>♧</button>
+          </article>;
+        })}
+        <button type="button" class="add-card" data-create-group><span>Rechtegruppe hinzufügen</span><b>＋</b></button>
+      </div>
+      <aside class="career-help"><strong>Rechtegruppen</strong><p>Eine Rechtegruppe legt fest, was jemand im Team-Dashboard darf. Jeder Rang einer Team-Laufbahn erhält eine Rechtegruppe.</p><span>Die ausführliche Dokumentation folgt später.</span></aside>
+    </section>
+
+    <section class="career-section">
+      <header class="career-section-heading career-list-heading">
+        <div><h2>Team-Laufbahnen</h2><p>Jede Discord-Rolle, mit der man ins Team-Dashboard darf, braucht hier einen Eintrag. Der höchste Rang steht oben.</p></div>
+        <button type="button" class="sort-button" data-sort-careers aria-label="Laufbahnen sortieren">↕</button>
+      </header>
+      <div class="career-ai-callout"><div><strong>Laufbahnen vorschlagen lassen <span>Beta</span></strong><small>Eine KI kann später die Serverrollen analysieren und Vorschläge für Teamrollen, Rechtegruppen und Laufbahnen machen. Gespeichert wird erst, wenn du sie übernimmst.</small></div><button type="button" disabled title="Kommt später mit der Dokumentation">✧ Mit KI vorschlagen</button></div>
+      <div class="career-list" data-career-list>
+        {settings.careers.map((career, index) => {
+          const group = settings.groups.find((entry) => entry.id === career.permissionGroupId);
+          const role = roles.find((entry) => entry.id === career.roleId);
+          return <article class="career-row" data-career-id={career.id}>
+            <div><strong>{career.name}</strong><small>{group?.name || "Keine Rechtegruppe"} · Discord-Rolle: {role?.name || "Rolle nicht gefunden"}</small></div>
+            <div class="career-row-actions">
+              <button type="button" class="icon-action" data-move-career={career.id} data-direction="-1" disabled={index === 0} aria-label="Laufbahn nach oben verschieben">↑</button>
+              <button type="button" class="icon-action" data-move-career={career.id} data-direction="1" disabled={index === settings.careers.length - 1} aria-label="Laufbahn nach unten verschieben">↓</button>
+              <button type="button" class="icon-action" data-edit-career={career.id} aria-label={`${career.name} bearbeiten`}>♧</button>
+            </div>
+          </article>;
+        })}
+        <button type="button" class="add-card" data-create-career><span>Laufbahn hinzufügen</span><b>＋</b></button>
+      </div>
+      <aside class="career-help career-lane-help"><strong>Team-Laufbahn</strong><p>Jede Rolle, mit der man ins Team-Dashboard darf, braucht hier einen Eintrag. Der höchste Rang steht oben.</p><span>Weitere Hinweise und Beispiele ergänzen wir mit der Dokumentation.</span></aside>
+    </section>
+
+    <dialog class="career-dialog" data-group-dialog>
+      <form data-group-form>
+        <header><div><small>RECHTEGRUPPEN</small><h2 data-group-dialog-title>Rechtegruppe erstellen</h2></div><button type="button" class="dialog-close" data-close-dialog>×</button></header>
+        <label for="group-name">Name</label><input id="group-name" name="name" maxlength="60" required placeholder="z. B. Moderation" />
+        <p>Wähle die Team-Dashboard-Bereiche, die Mitglieder dieser Gruppe öffnen dürfen.</p>
+        <div class="permission-checks" data-permission-checks></div>
+        <p class="dialog-status" data-group-status role="status"></p>
+        <footer><button type="button" class="delete-button" data-delete-group hidden>Gruppe löschen</button><button type="submit" class="save-button">Gruppe speichern</button></footer>
+      </form>
+    </dialog>
+
+    <dialog class="career-dialog" data-career-dialog>
+      <form data-career-form>
+        <header><div><small>TEAM-LAUFBAHN</small><h2 data-career-dialog-title>Laufbahn hinzufügen</h2></div><button type="button" class="dialog-close" data-close-dialog>×</button></header>
+        <label for="career-name">Laufbahnname</label><input id="career-name" name="name" maxlength="60" required placeholder="z. B. Leitender Moderator" />
+        <label for="career-role">Discord-Rolle</label><select id="career-role" name="roleId" required><option value="">Rolle auswählen</option>{roles.map((role) => <option value={role.id}>{role.name}</option>)}</select>
+        <label for="career-group">Rechtegruppe</label><select id="career-group" name="permissionGroupId" required><option value="">Gruppe auswählen</option>{settings.groups.map((group) => <option value={group.id}>{group.name}</option>)}</select>
+        <p class="dialog-status" data-career-status role="status"></p>
+        <footer><button type="button" class="delete-button" data-delete-career hidden>Laufbahn löschen</button><button type="submit" class="save-button">Laufbahn speichern</button></footer>
+      </form>
+    </dialog>
+  </main>
+</DashboardLayout>
+
+<script>
+  const root = document.querySelector("[data-career-admin]");
+  if (root) {
+    const api = root.dataset.api;
+    const roles = JSON.parse(root.dataset.roles || "[]");
+    let settings = JSON.parse(root.dataset.settings || "{\"groups\":[],\"careers\":[]}");
+    const permissionDefinitions = JSON.parse(root.dataset.permissionDefinitions || "[]");
+    const groupDialog = root.querySelector("[data-group-dialog]");
+    const careerDialog = root.querySelector("[data-career-dialog]");
+    const groupForm = root.querySelector("[data-group-form]");
+    const careerForm = root.querySelector("[data-career-form]");
+    let editingGroupId = null;
+    let editingCareerId = null;
+    const makeId = () => crypto.randomUUID();
+    const text = (tag, className, value) => {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      element.textContent = value;
+      return element;
+    };
+    const save = async () => {
+      const response = await fetch(api, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "career_settings_save", ...settings }),
+      });
+      if (!response.ok) throw new Error(await response.text() || "Die Änderungen konnten nicht gespeichert werden.");
+      const result = await response.json();
+      settings = { groups: result.groups, careers: result.careers };
+      render();
+    };
+    const render = () => {
+      const rightsGrid = root.querySelector("[data-rights-grid]");
+      rightsGrid.replaceChildren();
+      for (const group of settings.groups) {
+        const careers = settings.careers.filter((career) => career.permissionGroupId === group.id);
+        const card = text("article", "rights-card");
+        card.append(text("div", "", ""));
+        const details = card.firstChild;
+        details.append(text("strong", "", group.name), text("small", "", `${careers.length} ${careers.length === 1 ? "Laufbahn" : "Laufbahnen"} · ${group.permissions.length} Rechte`));
+        const edit = text("button", "icon-action", "♧"); edit.type = "button"; edit.setAttribute("aria-label", `${group.name} bearbeiten`); edit.onclick = () => openGroup(group.id);
+        card.append(edit); rightsGrid.append(card);
+      }
+      const addGroup = text("button", "add-card", ""); addGroup.type = "button"; addGroup.dataset.createGroup = "";
+      addGroup.append(text("span", "", "Rechtegruppe hinzufügen"), text("b", "", "＋"));
+      addGroup.onclick = () => openGroup(null); rightsGrid.append(addGroup);
+
+      const list = root.querySelector("[data-career-list]"); list.replaceChildren();
+      settings.careers.forEach((career, index) => {
+        const row = text("article", "career-row");
+        const info = text("div", "", "");
+        info.append(text("strong", "", career.name));
+        const group = settings.groups.find((item) => item.id === career.permissionGroupId);
+        const role = roles.find((item) => item.id === career.roleId);
+        info.append(text("small", "", `${group?.name || "Keine Rechtegruppe"} · Discord-Rolle: ${role?.name || "Rolle nicht gefunden"}`));
+        const actions = text("div", "career-row-actions", "");
+        for (const [label, direction] of [["↑", -1], ["↓", 1]]) {
+          const button = text("button", "icon-action", label); button.type = "button"; button.disabled = index + direction < 0 || index + direction >= settings.careers.length; button.setAttribute("aria-label", direction < 0 ? "Laufbahn nach oben verschieben" : "Laufbahn nach unten verschieben");
+          button.onclick = async () => {
+            const reordered = [...settings.careers];
+            const [moved] = reordered.splice(index, 1); reordered.splice(index + direction, 0, moved);
+            settings.careers = reordered;
+            try { await save(); } catch (error) { alert(error.message); }
+          };
+          actions.append(button);
+        }
+        const edit = text("button", "icon-action", "♧"); edit.type = "button"; edit.setAttribute("aria-label", `${career.name} bearbeiten`); edit.onclick = () => openCareer(career.id); actions.append(edit);
+        row.append(info, actions); list.append(row);
+      });
+      const addCareer = text("button", "add-card", ""); addCareer.type = "button"; addCareer.append(text("span", "", "Laufbahn hinzufügen"), text("b", "", "＋")); addCareer.onclick = () => openCareer(null); list.append(addCareer);
+      const groupSelect = careerForm.elements.namedItem("permissionGroupId");
+      const previousGroup = groupSelect.value;
+      groupSelect.replaceChildren(new Option("Gruppe auswählen", ""));
+      settings.groups.forEach((group) => groupSelect.add(new Option(group.name, group.id)));
+      if (settings.groups.some((group) => group.id === previousGroup)) groupSelect.value = previousGroup;
+    };
+    const openGroup = (groupId) => {
+      editingGroupId = groupId;
+      const group = settings.groups.find((item) => item.id === groupId);
+      root.querySelector("[data-group-dialog-title]").textContent = group ? "Rechtegruppe bearbeiten" : "Rechtegruppe erstellen";
+      groupForm.elements.namedItem("name").value = group?.name || "";
+      const checkList = root.querySelector("[data-permission-checks]"); checkList.replaceChildren();
+      const selected = new Set(group?.permissions || ["start", "meins"]);
+      const groups = [...new Set(permissionDefinitions.map((permission) => permission.group))];
+      for (const label of groups) {
+        const section = text("fieldset", "permission-set", ""); section.append(text("legend", "", label));
+        for (const permission of permissionDefinitions.filter((item) => item.group === label)) {
+          const option = text("label", "permission-option", "");
+          const input = document.createElement("input"); input.type = "checkbox"; input.name = "permissions"; input.value = permission.key; input.checked = selected.has(permission.key);
+          option.append(input, text("span", "", permission.label)); section.append(option);
+        }
+        checkList.append(section);
+      }
+      root.querySelector("[data-delete-group]").hidden = !group;
+      root.querySelector("[data-group-status]").textContent = "";
+      groupDialog.showModal();
+    };
+    const openCareer = (careerId) => {
+      editingCareerId = careerId;
+      const career = settings.careers.find((item) => item.id === careerId);
+      root.querySelector("[data-career-dialog-title]").textContent = career ? "Laufbahn bearbeiten" : "Laufbahn hinzufügen";
+      careerForm.elements.namedItem("name").value = career?.name || "";
+      careerForm.elements.namedItem("roleId").value = career?.roleId || "";
+      careerForm.elements.namedItem("permissionGroupId").value = career?.permissionGroupId || settings.groups[0]?.id || "";
+      root.querySelector("[data-delete-career]").hidden = !career;
+      root.querySelector("[data-career-status]").textContent = "";
+      careerDialog.showModal();
+    };
+    root.querySelector("[data-create-group]")?.addEventListener("click", () => openGroup(null));
+    root.querySelector("[data-create-career]")?.addEventListener("click", () => openCareer(null));
+    root.querySelectorAll("[data-edit-group]").forEach((button) => button.addEventListener("click", () => openGroup(button.dataset.editGroup)));
+    root.querySelectorAll("[data-edit-career]").forEach((button) => button.addEventListener("click", () => openCareer(button.dataset.editCareer)));
+    root.querySelectorAll("[data-move-career]").forEach((button) => button.addEventListener("click", async () => {
+      const index = settings.careers.findIndex((career) => career.id === button.dataset.moveCareer);
+      const next = index + Number(button.dataset.direction);
+      if (next < 0 || next >= settings.careers.length) return;
+      const reordered = [...settings.careers]; const [moved] = reordered.splice(index, 1); reordered.splice(next, 0, moved); settings.careers = reordered;
+      try { await save(); } catch (error) { alert(error.message); }
+    }));
+    root.querySelector("[data-sort-careers]").addEventListener("click", () => {
+      settings.careers.reverse();
+      save().catch((error) => alert(error.message));
+    });
+    root.querySelectorAll("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
+    groupForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = root.querySelector("[data-group-status]");
+      const name = groupForm.elements.namedItem("name").value.trim();
+      const permissions = Array.from(groupForm.querySelectorAll('input[name="permissions"]:checked'), (input) => input.value);
+      const group = { id: editingGroupId || makeId(), name, permissions };
+      const next = settings.groups.filter((item) => item.id !== editingGroupId);
+      next.push(group); settings.groups = next;
+      try { await save(); groupDialog.close(); }
+      catch (error) { status.textContent = error.message; }
+    });
+    careerForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = root.querySelector("[data-career-status]");
+      const career = {
+        id: editingCareerId || makeId(),
+        name: careerForm.elements.namedItem("name").value.trim(),
+        roleId: careerForm.elements.namedItem("roleId").value,
+        permissionGroupId: careerForm.elements.namedItem("permissionGroupId").value,
+      };
+      if (settings.careers.some((item) => item.roleId === career.roleId && item.id !== editingCareerId)) { status.textContent = "Diese Discord-Rolle ist bereits einer Laufbahn zugeordnet."; return; }
+      const next = settings.careers.filter((item) => item.id !== editingCareerId);
+      if (editingCareerId) next.splice(settings.careers.findIndex((item) => item.id === editingCareerId), 0, career); else next.push(career);
+      settings.careers = next;
+      try { await save(); careerDialog.close(); }
+      catch (error) { status.textContent = error.message; }
+    });
+    root.querySelector("[data-delete-career]").addEventListener("click", async () => {
+      if (!editingCareerId || !confirm("Diese Laufbahn löschen? Mitglieder mit der Discord-Rolle verlieren dadurch den Zugang, sofern sie keine weitere Teamrolle haben.")) return;
+      settings.careers = settings.careers.filter((item) => item.id !== editingCareerId);
+      try { await save(); careerDialog.close(); } catch (error) { root.querySelector("[data-career-status]").textContent = error.message; }
+    });
+    root.querySelector("[data-delete-group]").addEventListener("click", async () => {
+      if (!editingGroupId) return;
+      if (settings.careers.some((career) => career.permissionGroupId === editingGroupId)) { root.querySelector("[data-group-status]").textContent = "Weise zuerst alle Laufbahnen dieser Gruppe einer anderen Rechtegruppe zu."; return; }
+      if (!confirm("Diese Rechtegruppe löschen?")) return;
+      settings.groups = settings.groups.filter((group) => group.id !== editingGroupId);
+      try { await save(); groupDialog.close(); } catch (error) { root.querySelector("[data-group-status]").textContent = error.message; }
+    });
+    render();
+  }
+</script>
+
+<style is:global>
+  .career-admin { display: grid; gap: 18px; color: #e8e7ed; }
+  .career-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
+  .career-back { display: inline-block; margin-bottom: 20px; color: #b7b4c3; font-size: 12px; }
+  .career-title-row { display: flex; align-items: center; gap: 13px; }
+  .career-title-icon, .career-flow article > span { display: grid; width: 42px; height: 42px; flex: 0 0 42px; place-items: center; border: 1px solid #35324c; border-radius: 9px; color: #8777ff; background: #201e30; font-size: 20px; }
+  .career-title-row h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); letter-spacing: -.035em; }
+  .career-title-row p { max-width: 760px; margin: 5px 0 0; color: #9294a1; font-size: 12px; }
+  .career-open-dashboard { padding: 8px 11px; border: 1px solid #34353d; border-radius: 7px; color: #d7d6de; font-size: 11px; white-space: nowrap; }
+  .career-explainer, .career-section { overflow: hidden; border: 1px solid #30313a; border-radius: 9px; background: #15161b; }
+  .career-explainer > header, .career-section-heading { padding: 17px 20px; border-bottom: 1px solid #30313a; }
+  .career-explainer h2, .career-section-heading h2 { margin: 0; font-size: 16px; }
+  .career-flow { display: grid; grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr) 22px minmax(0, 1fr); align-items: center; gap: 12px; padding: 20px; }
+  .career-flow article { display: flex; align-items: flex-start; gap: 12px; }
+  .career-flow article > span { width: 38px; height: 38px; flex-basis: 38px; font-size: 16px; }
+  .career-flow strong { font-size: 13px; }
+  .career-flow p { margin: 4px 0 0; color: #9698a5; font-size: 11px; line-height: 1.5; }
+  .career-flow > b { color: #737583; text-align: center; }
+  .career-flow-note { margin: 0; padding: 14px 20px; border-top: 1px solid #30313a; color: #9294a1; font-size: 11px; }
+  .career-section { display: grid; }
+  .career-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+  .career-section-heading p { margin: 5px 0 0; color: #9294a1; font-size: 11px; }
+  .rights-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px 20px; }
+  .rights-card, .add-card, .career-row { display: flex; min-width: 0; min-height: 70px; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; border: 1px solid #30313a; border-radius: 8px; background: #15161b; }
+  .rights-card > div, .career-row > div:first-child { display: grid; min-width: 0; gap: 4px; }
+  .rights-card strong, .career-row strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+  .rights-card small, .career-row small { overflow: hidden; color: #9294a1; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .icon-action, .sort-button { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; border: 1px solid transparent; border-radius: 7px; color: #8171f6; background: transparent; font-size: 18px; cursor: pointer; }
+  .icon-action:hover, .sort-button:hover { border-color: #49426f; background: #211f31; }
+  .icon-action:disabled { color: #545663; cursor: not-allowed; }
+  .add-card { width: 100%; border-color: transparent; color: #e1e0e7; background: #191a20; font: inherit; text-align: left; cursor: pointer; }
+  .add-card:hover { border-color: #555084; background: #1c1b27; }
+  .add-card span { font-size: 13px; font-weight: 650; }
+  .add-card b { color: #8171f6; font-size: 20px; font-weight: 400; }
+  .career-help { margin: 0 20px 18px; padding: 13px 15px; border: 1px solid #524b83; border-radius: 7px; color: #ada5e6; background: #22212e; }
+  .career-help strong { font-size: 11px; }
+  .career-help p, .career-help span { display: block; margin: 5px 0 0; color: #a6a4b7; font-size: 11px; line-height: 1.5; }
+  .career-list { display: grid; gap: 10px; padding: 13px 20px 18px; }
+  .career-row { min-height: 68px; }
+  .career-row-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
+  .career-ai-callout { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 14px 20px 0; padding: 13px; border: 1px solid #30313a; border-radius: 8px; background: #111217; }
+  .career-ai-callout > div { display: grid; gap: 4px; }
+  .career-ai-callout strong { font-size: 12px; }
+  .career-ai-callout strong span { margin-left: 5px; padding: 2px 6px; border-radius: 5px; color: #e5ae49; background: #3a2a12; font-size: 9px; }
+  .career-ai-callout small { color: #9294a1; font-size: 10px; line-height: 1.5; }
+  .career-ai-callout button { padding: 8px 10px; border: 1px solid #34353d; border-radius: 6px; color: #777985; background: #1b1c21; font: inherit; font-size: 10px; white-space: nowrap; cursor: not-allowed; }
+  .career-dialog { width: min(590px, calc(100vw - 28px)); max-height: min(84vh, 760px); padding: 0; overflow: auto; border: 1px solid #383943; border-radius: 11px; color: #e7e6ed; background: #15161b; box-shadow: 0 24px 80px #000b; }
+  .career-dialog::backdrop { background: #05060bcc; backdrop-filter: blur(4px); }
+  .career-dialog form { display: grid; gap: 10px; padding: 18px; }
+  .career-dialog form > header { display: flex; align-items: flex-start; justify-content: space-between; margin: -18px -18px 4px; padding: 17px 18px; border-bottom: 1px solid #30313a; }
+  .career-dialog header small { color: #a99aff; font-size: 9px; font-weight: 750; letter-spacing: .12em; }
+  .career-dialog h2 { margin: 4px 0 0; font-size: 18px; }
+  .dialog-close { width: 28px; height: 28px; border: 1px solid #393a44; border-radius: 6px; color: #c1c0c8; background: #202127; font-size: 17px; cursor: pointer; }
+  .career-dialog label { color: #d5d4dc; font-size: 11px; font-weight: 650; }
+  .career-dialog input:not([type="checkbox"]), .career-dialog select { min-height: 39px; padding: 8px 10px; border: 1px solid #353640; border-radius: 7px; color: #e5e4eb; background: #111217; font: inherit; font-size: 11px; }
+  .career-dialog form > p { margin: 0; color: #9294a1; font-size: 10px; line-height: 1.5; }
+  .permission-checks { display: grid; gap: 10px; max-height: 350px; overflow: auto; }
+  .permission-set { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; margin: 0; padding: 9px; border: 1px solid #30313a; border-radius: 7px; }
+  .permission-set legend { padding: 0 5px; color: #aaa5c9; font-size: 10px; }
+  .permission-option { display: flex; align-items: center; gap: 7px; min-height: 27px; font-weight: 450 !important; }
+  .permission-option input { accent-color: #7164e8; }
+  .career-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin: 3px -18px -18px; padding: 13px 18px; border-top: 1px solid #30313a; }
+  .save-button, .delete-button { min-height: 34px; padding: 0 12px; border: 1px solid #6559c8; border-radius: 6px; color: #fff; background: #6254ba; font: inherit; font-size: 11px; font-weight: 650; cursor: pointer; }
+  .delete-button { margin-right: auto; border-color: #6e3344; color: #ff8295; background: #2a1920; }
+  .delete-button[hidden] { display: none; }
+  .dialog-status { color: #f0a3ab !important; }
+  @media (max-width: 760px) { .career-heading { align-items: flex-start; flex-direction: column; } .career-flow { grid-template-columns: 1fr; } .career-flow > b { transform: rotate(90deg); } .rights-grid { grid-template-columns: 1fr; padding: 12px; } .career-flow-note, .career-explainer > header, .career-section-heading { padding-left: 14px; padding-right: 14px; } .career-list { padding: 12px; } .career-ai-callout { align-items: flex-start; flex-direction: column; margin: 12px; } .career-help { margin-left: 12px; margin-right: 12px; } .permission-set { grid-template-columns: 1fr; } }
+</style>

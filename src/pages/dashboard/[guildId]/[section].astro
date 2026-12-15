@@ -244,6 +244,7 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
         <div class="team-setup-bar">
           <strong>Einrichtung</strong>
           <span>Module und Teamzugriff einrichten</span>
+          <a class="team-tour-link" href={`/dashboard/${guildId}/laufbahnen`}>♧ Laufbahnen &amp; Rechte verwalten →</a>
           <a class="team-tour-link" href={`/team-dashboard/${guildId}/tour`}>⚙ Einrichtungstour starten →</a>
         </div>
 
@@ -262,8 +263,8 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
                   </div>
                   <p>{feature.description}</p>
                   <div class="team-feature-actions">
-                    {feature.configurable ? <a href={`/team-dashboard/${guildId}/tour`}>⚙ Einrichten</a> : null}
-                    {feature.phase === "active" ? <a href={`/team-dashboard/${guildId}`} target="_blank" rel="noreferrer">↗ Im Team-Dashboard öffnen</a> : null}
+                    {feature.configurable ? <a href={feature.key === "careers" ? `/dashboard/${guildId}/laufbahnen` : feature.key === "custom_domain" ? `/dashboard/${guildId}/team-domain` : feature.key === "custom_links" ? `/dashboard/${guildId}/team-links` : `/team-dashboard/${guildId}/tour`}>⚙ Einrichten</a> : null}
+                    {feature.phase === "active" && feature.key !== "custom_domain" ? <a href={`/team-dashboard/${guildId}${feature.dashboardSection ? `/${feature.dashboardSection}` : ""}`} target="_blank" rel="noreferrer">↗ {feature.dashboardSection ? "Öffnen" : "Im Team-Dashboard öffnen"}</a> : null}
                   </div>
                 </article>
               ))}
@@ -1476,10 +1477,10 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .team-feature-group > header h2, .team-feature-group-heading h2 { margin: 0 0 4px; font-size: 13px; }
   .team-feature-group > header p, .team-feature-group-heading p { margin: 0; color: #85838f; font-size: 10px; }
   .team-feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-  .team-feature-card { min-width: 0; padding: 13px; border: 1px solid #2d2e37; border-radius: 8px; background: linear-gradient(145deg, #15161c, #111217); }
+  .team-feature-card { min-width: 0; padding: 16px; border: 1px solid #2d2e37; border-radius: 8px; background: linear-gradient(145deg, #15161c, #111217); }
   .team-feature-heading { display: flex; align-items: center; gap: 9px; }
   .team-feature-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 8px; color: #8d7ce2; background: #201e30; font-size: 15px; }
-  .team-feature-heading h3 { margin: 0; font-size: 11px; }
+  .team-feature-heading h3 { margin: 0; font-size: 14px; line-height: 1.35; }
   .team-feature-badge { display: inline-block; margin-top: 5px; padding: 3px 5px; border-radius: 4px; color: #73d395; background: #193124; font-size: 8px; }
   .team-feature-badge.planned { color: #d3b680; background: #302719; }
   .team-feature-switch { position: relative; width: 32px; height: 18px; flex: 0 0 32px; margin-left: auto; border: 0; border-radius: 999px; background: #41404a; cursor: pointer; }
@@ -1487,10 +1488,10 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .team-feature-switch.enabled { background: #6b5ce5; }
   .team-feature-switch.enabled::after { transform: translateX(14px); background: white; }
   .team-feature-switch:disabled { opacity: .6; cursor: wait; }
-  .team-feature-card > p { min-height: 34px; margin: 9px 0 12px; color: #85838f; font-size: 9px; line-height: 1.55; }
-  .team-feature-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
-  .team-feature-actions a { color: #9c8bed; font-size: 9px; text-decoration: none; }
-  .team-feature-actions a:hover, .team-open-text:hover { color: #c4b1ff; }
+  .team-feature-card > p { min-height: 42px; margin: 11px 0 14px; color: #a4a3af; font-size: 12px; line-height: 1.55; }
+  .team-feature-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .team-feature-actions a { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; padding: 0 12px; border: 1px solid #49416f; border-radius: 7px; color: #c0b5ff; background: #211f31; font-size: 12px; font-weight: 650; line-height: 1.3; text-decoration: none; transition: background .15s ease, border-color .15s ease, color .15s ease; }
+  .team-feature-actions a:hover, .team-open-text:hover { border-color: #7969dc; color: #fff; background: #302b4c; }
   @media (max-width: 900px) { .settings-grid { grid-template-columns: minmax(0, 1fr); } .side-card { position: static; } .overview-grid { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 900px) { .team-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 650px) { .team-row { align-items: stretch; flex-direction: column; } .team-row-controls { align-items: stretch; flex-direction: column; } .team-row-controls select, .team-row > select { max-width: none; } }

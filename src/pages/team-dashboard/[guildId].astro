@@ -9,9 +9,12 @@ import {
 import {
   getBotGuilds,
   getGuildTeamConfig,
+  getGuildTeamCareerSettings,
+  getGuildTeamCustomLinks,
   getGuildTeamFeatures,
 } from "../../lib/server/db.mjs";
 import { defaultTeamFeatures } from "../../lib/team-features.mjs";
+import { allTeamPermissionKeys, permissionsForTeamRoles } from "../../lib/team-careers.mjs";
 
 export const prerender = false;
 
@@ -23,9 +26,11 @@ if (!/^\d{17,20}$/.test(guildId || "")) return new Response("Ungültiger Server.
 const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
 const botGuild = manageableGuild || (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
 if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
-const [teamConfig, member] = await Promise.all([
+const [teamConfig, member, careerSettings, savedCustomLinks] = await Promise.all([
   getGuildTeamConfig(guildId),
   fetchBotGuildMember(guildId, session.user.id),
+  getGuildTeamCareerSettings(guildId),
+  getGuildTeamCustomLinks(guildId),
 ]);
 const isAdmin = Boolean(manageableGuild && hasManageGuildPermission(manageableGuild));
 const isLead = Boolean(member?.roles.some((roleId) => teamConfig.leadRoleIds.includes(roleId)));
@@ -35,7 +40,10 @@ const isTeamMember = Boolean(member && (
   member.roles.some((roleId) => teamConfig.rankRoleIds.includes(roleId))
 ));
 if (!isTeamMember) return new Response("Du hast keinen Zugriff auf das Team-Dashboard.", { status: 403 });
+const permissions = isAdmin || isLead ? allTeamPermissionKeys : permissionsForTeamRoles(careerSettings, member.roles);
+if (!permissions.includes("start")) return new Response("Die Startseite ist für deine Laufbahn-Rechtegruppe nicht freigegeben.", { status: 403 });
 const features = { ...defaultTeamFeatures, ...(await getGuildTeamFeatures(guildId)) };
+const customLinks = features.custom_links ? savedCustomLinks : [];
 if (!features.team_profile && !isAdmin) {
   return new Response("Das Team-Dashboard ist derzeit deaktiviert.", { status: 403 });
 }
@@ -57,6 +65,8 @@ const enabledFeatures = {
   guild={guild}
   activePage="start"
   title="Start"
+  allowedSections={permissions}
+  customLinks={customLinks}
 >
   <main
     class="team-site"

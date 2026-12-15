@@ -1,5 +1,5 @@
 const { SlashCommandBuilder, EmbedBuilder } = require("discord.js");
-const { getGuildSettings, isCommandEnabled } = require("../utils/api");
+const { getGuildSettings, isCommandEnabled, recordModerationActivity } = require("../utils/api");
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -79,6 +79,13 @@ module.exports = {
     await channel.send({
       embeds: [report],
       allowedMentions: { parse: [] },
+    });
+    await recordModerationActivity({
+      guildId: interaction.guild.id,
+      moderatorId: interaction.user.id,
+      targetId: target.id,
+      action: "report",
+      reason,
     });
 
     return interaction.editReply({

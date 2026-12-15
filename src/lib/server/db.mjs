@@ -140,12 +140,28 @@ if (useMysql) {
       rank_role_ids_json TEXT NOT NULL DEFAULT '[]',
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS guild_team_career_settings (
+      guild_id TEXT PRIMARY KEY,
+      settings_json TEXT NOT NULL DEFAULT '{"groups":[],"careers":[]}',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE IF NOT EXISTS guild_team_features (
       guild_id TEXT NOT NULL,
       feature_key TEXT NOT NULL,
       enabled INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (guild_id, feature_key)
+    );
+    CREATE TABLE IF NOT EXISTS guild_team_domains (
+      guild_id TEXT PRIMARY KEY,
+      dashboard_host TEXT NOT NULL DEFAULT '',
+      applications_host TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS guild_team_custom_links (
+      guild_id TEXT PRIMARY KEY,
+      links_json TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS team_member_status (
       guild_id TEXT NOT NULL,
@@ -517,12 +533,28 @@ if (useMysql) {
       rank_role_ids_json LONGTEXT NOT NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_team_career_settings (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      settings_json LONGTEXT NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS guild_team_features (
       guild_id VARCHAR(32) NOT NULL,
       feature_key VARCHAR(40) NOT NULL,
       enabled TINYINT NOT NULL DEFAULT 0,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (guild_id, feature_key)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_team_domains (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      dashboard_host VARCHAR(253) NOT NULL DEFAULT '',
+      applications_host VARCHAR(253) NOT NULL DEFAULT '',
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_team_custom_links (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      links_json LONGTEXT NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS team_member_status (
       guild_id VARCHAR(32) NOT NULL,
@@ -827,9 +859,27 @@ if (useMysql) {
   `);
 }
 
+const retryableMysqlReadErrors = new Set([
+  "ECONNRESET",
+  "PROTOCOL_CONNECTION_LOST",
+  "ETIMEDOUT",
+  "EPIPE",
+]);
+
+async function executeMysqlRead(sql, parameters, connection = null) {
+  const executor = connection || mysqlPool;
+  try {
+    return await executor.execute(sql, parameters);
+  } catch (error) {
+    if (connection || !retryableMysqlReadErrors.has(error?.code) || !mysqlPool) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return mysqlPool.execute(sql, parameters);
+  }
+}
+
 async function selectOne(sql, parameters = [], connection = null) {
   if (mysqlPool) {
-    const [rows] = await (connection || mysqlPool).execute(sql, parameters);
+    const [rows] = await executeMysqlRead(sql, parameters, connection);
     return rows[0] ?? null;
   }
   return sqliteDatabase.prepare(sql).get(...parameters) ?? null;
@@ -837,7 +887,7 @@ async function selectOne(sql, parameters = [], connection = null) {
 
 async function selectMany(sql, parameters = [], connection = null) {
   if (mysqlPool) {
-    const [rows] = await (connection || mysqlPool).execute(sql, parameters);
+    const [rows] = await executeMysqlRead(sql, parameters, connection);
     return rows;
   }
   return sqliteDatabase.prepare(sql).all(...parameters);
@@ -919,7 +969,10 @@ export async function migrateSqliteToMysql(sourcePath) {
     guild_ticket_rating_settings: ["guild_id", "enabled", "question", "channel_id", "updated_at"],
     ticket_ratings: ["transcript_id", "guild_id", "user_id", "rating", "created_at"],
     guild_team_config: ["guild_id", "lead_role_ids_json", "rank_role_ids_json", "updated_at"],
+    guild_team_career_settings: ["guild_id", "settings_json", "updated_at"],
     guild_team_features: ["guild_id", "feature_key", "enabled", "updated_at"],
+    guild_team_domains: ["guild_id", "dashboard_host", "applications_host", "updated_at"],
+    guild_team_custom_links: ["guild_id", "links_json", "updated_at"],
     team_member_status: ["guild_id", "user_id", "status", "note", "updated_at"],
     team_absence_requests: [
       "request_id", "guild_id", "user_id", "start_date", "end_date", "reason",
@@ -977,7 +1030,10 @@ export async function migrateSqliteToMysql(sourcePath) {
     guild_ticket_rating_settings: ["guild_id"],
     ticket_ratings: ["transcript_id"],
     guild_team_config: ["guild_id"],
+    guild_team_career_settings: ["guild_id"],
     guild_team_features: ["guild_id", "feature_key"],
+    guild_team_domains: ["guild_id"],
+    guild_team_custom_links: ["guild_id"],
     team_member_status: ["guild_id", "user_id"],
     team_absence_requests: ["request_id"],
     team_positions: ["position_id"],
@@ -1297,6 +1353,16 @@ export async function getTicketTranscriptForRating(transcriptId) {
   );
 }
 
+export async function getGuildTicketTranscripts(guildId, limit = 100) {
+  return selectMany(`
+    SELECT transcript_id, channel_id, requester_id, ticket_name, closed_reason, created_at
+    FROM ticket_transcripts
+    WHERE guild_id = ?
+    ORDER BY created_at DESC
+    LIMIT ?
+  `, [guildId, limit]);
+}
+
 export async function getGuildTicketRatingSettings(guildId) {
   const row = await selectOne(
     "SELECT enabled, question, channel_id FROM guild_ticket_rating_settings WHERE guild_id = ?",
@@ -1392,6 +1458,45 @@ export async function saveGuildTeamConfig(guildId, leadRoleIds, rankRoleIds) {
   `, values);
 }
 
+export async function getGuildTeamCareerSettings(guildId) {
+  const row = await selectOne(
+    "SELECT settings_json FROM guild_team_career_settings WHERE guild_id = ?",
+    [guildId],
+  );
+  if (!row?.settings_json) return { groups: [], careers: [] };
+  try {
+    const parsed = JSON.parse(row.settings_json);
+    return {
+      groups: Array.isArray(parsed.groups) ? parsed.groups : [],
+      careers: Array.isArray(parsed.careers) ? parsed.careers : [],
+    };
+  } catch {
+    return { groups: [], careers: [] };
+  }
+}
+
+export async function saveGuildTeamCareerSettings(guildId, settings) {
+  const serialized = JSON.stringify({
+    groups: settings.groups,
+    careers: settings.careers,
+  });
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_team_career_settings (guild_id, settings_json)
+      VALUES (?, ?)
+      ON DUPLICATE KEY UPDATE settings_json = VALUES(settings_json)
+    `, [guildId, serialized]);
+    return;
+  }
+  await execute(`
+    INSERT INTO guild_team_career_settings (guild_id, settings_json)
+    VALUES (?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      settings_json = excluded.settings_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, serialized]);
+}
+
 export async function getGuildTeamFeatures(guildId) {
   const rows = await selectMany(
     "SELECT feature_key, enabled FROM guild_team_features WHERE guild_id = ?",
@@ -1417,6 +1522,66 @@ export async function setGuildTeamFeature(guildId, featureKey, enabled) {
       enabled = excluded.enabled,
       updated_at = CURRENT_TIMESTAMP
   `, values);
+}
+
+export async function getGuildTeamDomains(guildId) {
+  const row = await selectOne(
+    "SELECT dashboard_host, applications_host FROM guild_team_domains WHERE guild_id = ?",
+    [guildId],
+  );
+  return { dashboardHost: row?.dashboard_host || "", applicationsHost: row?.applications_host || "" };
+}
+
+export async function saveGuildTeamDomains(guildId, dashboardHost, applicationsHost) {
+  const values = [guildId, dashboardHost, applicationsHost];
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_team_domains (guild_id, dashboard_host, applications_host)
+      VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE dashboard_host = VALUES(dashboard_host), applications_host = VALUES(applications_host)
+    `, values);
+    return;
+  }
+  await execute(`
+    INSERT INTO guild_team_domains (guild_id, dashboard_host, applications_host)
+    VALUES (?, ?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      dashboard_host = excluded.dashboard_host,
+      applications_host = excluded.applications_host,
+      updated_at = CURRENT_TIMESTAMP
+  `, values);
+}
+
+export async function getGuildTeamCustomLinks(guildId) {
+  const row = await selectOne(
+    "SELECT links_json FROM guild_team_custom_links WHERE guild_id = ?",
+    [guildId],
+  );
+  try {
+    const links = JSON.parse(row?.links_json || "[]");
+    return Array.isArray(links) ? links : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveGuildTeamCustomLinks(guildId, links) {
+  const serialized = JSON.stringify(links);
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_team_custom_links (guild_id, links_json)
+      VALUES (?, ?)
+      ON DUPLICATE KEY UPDATE links_json = VALUES(links_json)
+    `, [guildId, serialized]);
+    return;
+  }
+  await execute(`
+    INSERT INTO guild_team_custom_links (guild_id, links_json)
+    VALUES (?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      links_json = excluded.links_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, serialized]);
 }
 
 export async function getTeamMemberStatuses(guildId) {
@@ -2345,6 +2510,19 @@ export async function getWarnings(guildId, userId) {
     LIMIT 5
   `, [guildId, userId]);
   return warnings;
+}
+
+export async function getWarningCount(guildId, userId, windowDays = 30) {
+  const cutoff = new Date(Date.now() - Math.max(1, Number(windowDays) || 30) * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 19)
+    .replace("T", " ");
+  const row = await selectOne(`
+    SELECT COUNT(*) AS warningCount
+    FROM warnings
+    WHERE guild_id = ? AND user_id = ? AND created_at >= ?
+  `, [guildId, userId, cutoff]);
+  return Number(row?.warningCount || 0);
 }
 
 export async function scheduleTemporaryBan(guildId, userId, expiresAt) {

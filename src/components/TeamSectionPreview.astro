@@ -99,6 +99,14 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
         </aside>
       </div>
     </>
+  ) : section === "nachrichten" ? (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">{guild.name} · TEAM</p><h1>Nachrichten</h1><p>Neuigkeiten und Mitteilungen für das ganze Team.</p></div>
+        {canLead ? <button type="button" class="preview-primary" data-open-workspace-form>＋ Neue Nachricht</button> : null}
+      </header>
+      <section class="preview-card workspace-list" data-workspace-list><p class="table-empty">Nachrichten werden geladen …</p></section>
+    </>
   ) : section === "posteingang" || section === "kummerkasten" ? (
     <>
       <header class="preview-heading">
@@ -214,14 +222,49 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
       </header>
       <section class="preview-card workspace-list" data-workspace-list><p class="table-empty">Dokumente werden geladen …</p></section>
     </>
+  ) : section === "team" ? (
+    <>
+      <header class="preview-heading"><div><p class="preview-eyebrow">{guild.name} · TEAMVERWALTUNG</p><h1>Teamliste</h1><p>Teammitglieder, Rang und aktuelle Verfügbarkeit.</p></div><span class="preview-badge" data-team-member-count>… Mitglieder</span></header>
+      <div class="list-stats team-list-stats">
+        <article><span>Aktiv</span><strong data-team-stat-active>0</strong></article>
+        <article><span>In Probezeit</span><strong data-team-stat-probation>0</strong></article>
+        <article><span>Eingeschränkt verfügbar</span><strong data-team-stat-limited>0</strong></article>
+        <article><span>Nicht verfügbar</span><strong data-team-stat-inactive>0</strong></article>
+      </div>
+      <div class="list-toolbar team-list-toolbar">
+        <label class="search-preview"><span>⌕</span><input type="search" placeholder="Mitglied suchen …" data-team-search /></label>
+        <select aria-label="Team nach Rang filtern" data-team-rank-filter><option value="all">Alle Ränge</option></select>
+      </div>
+      <section class="preview-card table-card team-list-table">
+        <div class="team-table-head"><span>NUTZER</span><span>ROLLE</span><span>BEIGETRETEN AM</span><span>STATUS</span><span></span></div>
+        <div data-team-list><p class="table-empty">Team wird geladen …</p></div>
+      </section>
+    </>
+  ) : section === "tickets" ? (
+    <>
+      <header class="preview-heading"><div><p class="preview-eyebrow">{guild.name} · SUPPORT</p><h1>Offene Tickets</h1><p>Sieh offene Ticket-Kanäle und weise sie einem Teammitglied zu.</p></div><span class="preview-badge" data-ticket-count>… Tickets</span></header>
+      {canLead ? <section class="preview-card workspace-list" data-ticket-list><p class="table-empty">Tickets werden geladen …</p></section> : <section class="preview-card generic-empty"><span class="large-empty-icon">▣</span><h2>Nur für die Teamleitung</h2><p>Die Ticketübersicht und Zuweisung ist für Teamleitungen vorgesehen.</p></section>}
+    </>
   ) : section === "nutzerliste" ? (
     <>
       <header class="preview-heading">
         <div><p class="preview-eyebrow">{guild.name} · NUTZERVERWALTUNG</p><h1>Nutzerliste</h1><p>Mitglieder, Rollen und Teamzugehörigkeit übersichtlich verwalten.</p></div>
-        <span class="preview-badge">Live</span>
+        <span class="preview-badge" data-user-count>… Nutzer</span>
       </header>
-      <div class="list-toolbar"><label class="search-preview"><span>⌕</span><input type="search" placeholder="Name oder Discord-ID suchen" data-member-search /></label></div>
-      <section class="preview-card table-card" data-member-list><div class="table-empty">Mitglieder werden geladen …</div></section>
+      <div class="list-stats team-list-stats user-list-stats">
+        <article><span>Alle Nutzer</span><strong data-user-stat-total>0</strong></article>
+        <article><span>Neu (7 Tage)</span><strong data-user-stat-new>0</strong></article>
+        <article><span>Im Team</span><strong data-user-stat-team>0</strong></article>
+        <article><span>Weitere Mitglieder</span><strong data-user-stat-other>0</strong></article>
+      </div>
+      <div class="list-toolbar team-list-toolbar">
+        <label class="search-preview"><span>⌕</span><input type="search" placeholder="Name oder Discord-ID suchen …" data-member-search /></label>
+        <select aria-label="Nutzer nach Rolle filtern" data-member-role-filter><option value="all">Alle Rollen</option></select>
+      </div>
+      <section class="preview-card table-card team-list-table user-list-table">
+        <div class="team-table-head"><span>NUTZER</span><span>ROLLE</span><span>BEIGETRETEN AM</span><span>STATUS</span><span></span></div>
+        <div data-member-list><p class="table-empty">Mitglieder werden geladen …</p></div>
+      </section>
     </>
   ) : section === "faelle" ? (
     <>
@@ -229,7 +272,7 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
         <div><p class="preview-eyebrow">NUTZER / FÄLLE</p><h1>Fälle</h1><p>Support- und Moderationsfälle im Überblick.</p></div>
         {canLead ? <button type="button" class="preview-primary" data-open-workspace-form>＋ Eintrag erstellen</button> : null}
       </header>
-      <div class="list-stats case-stats"><article><span>▣ Alle Fälle</span><strong>0</strong></article><article><span>♧ Support-Fälle</span><strong>0</strong></article><article><span>▤ Ticket-Fälle</span><strong>0</strong></article><article><span>⚑ Mod-Fälle</span><strong>0</strong></article></div>
+      <div class="list-stats case-stats"><article><span>▣ Alle Fälle</span><strong data-case-total>0</strong></article><article><span>♧ Support-Fälle</span><strong data-case-support>0</strong></article><article><span>▤ Ticket-Fälle</span><strong data-case-ticket>0</strong></article><article><span>⚑ Mod-Fälle</span><strong data-case-moderation>0</strong></article></div>
       <div class="list-toolbar"><label class="search-preview"><span>⌕</span><input type="search" placeholder="Case-ID suchen" disabled /></label><select disabled><option>Gesamter Zeitraum</option></select></div>
       <section class="preview-card workspace-list" data-workspace-list><div class="table-empty">Fälle werden geladen …</div></section>
     </>
@@ -249,6 +292,38 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   )}
 </main>
 
+<dialog class="member-detail-dialog" data-member-detail>
+  <div class="member-detail-shell">
+    <header class="member-detail-header">
+      <button type="button" class="member-detail-back" data-member-close aria-label="Schließen">←</button>
+      <img data-detail-avatar alt="" />
+      <div class="member-detail-identity"><h2 data-detail-name></h2><p data-detail-handle></p></div>
+      <span class="member-detail-rank" data-detail-rank></span>
+      <button type="button" class="member-detail-x" data-member-close aria-label="Schließen">×</button>
+    </header>
+    <nav class="member-detail-tabs" aria-label="Nutzerprofil">
+      <button type="button" class="active" data-detail-tab="overview">Übersicht</button>
+      <button type="button" data-detail-tab="warnings">Verwarnungen</button>
+      <button type="button" data-detail-tab="absences">Abwesenheiten</button>
+      <button type="button" data-detail-tab="notes">Notizen</button>
+    </nav>
+    <div class="member-detail-content">
+      <section data-detail-panel="overview">
+        <div class="member-detail-grid">
+          <article class="preview-card"><h3>Leistung &amp; Aktivität</h3><div class="member-detail-stat-grid"><div><small>Tickets</small><strong data-detail-tickets>0</strong></div><div><small>Voice-Support</small><strong>—</strong></div><div><small>Fälle bearbeitet</small><strong data-detail-cases>0</strong></div></div><p class="muted">Aktivitätsdaten der letzten 30 Tage</p></article>
+          <article class="preview-card"><h3>Information</h3><dl class="member-detail-facts"><div><dt>Nutzername</dt><dd data-detail-username></dd></div><div><dt>Discord-ID</dt><dd data-detail-id></dd></div><div><dt>Rolle</dt><dd data-detail-roles></dd></div><div><dt>Beigetreten am</dt><dd data-detail-joined></dd></div><div><dt>Status</dt><dd data-detail-status></dd></div></dl></article>
+        </div>
+        <article class="preview-card member-detail-case-card"><h3>Fälle</h3><div data-detail-case-list><p class="table-empty">Keine Fälle gefunden.</p></div></article>
+        <article class="preview-card"><div class="member-detail-probation-heading"><h3>Probezeit</h3><button type="button" data-detail-probation-action>Probezeit starten</button></div><div data-detail-probation><p class="table-empty">Keine laufende Probezeit.</p></div></article>
+      </section>
+      <section data-detail-panel="warnings" hidden><article class="preview-card"><h3>Verwarnungen</h3><div data-detail-warning-list><p class="table-empty">Keine Verwarnungen gefunden.</p></div></article></section>
+      <section data-detail-panel="absences" hidden><article class="preview-card"><h3>Abwesenheiten</h3><div data-detail-absence-list><p class="table-empty">Keine Abwesenheiten gefunden.</p></div></article></section>
+      <section data-detail-panel="notes" hidden><article class="preview-card"><h3>Notizen</h3><div data-detail-note-list><p class="muted">Für dieses Teammitglied sind noch keine Notizen hinterlegt.</p></div></article></section>
+    </div>
+    <aside class="member-detail-actions"><strong>Aktionen</strong><div class="member-detail-warning-count"><span>Verwarnungen</span><b data-detail-warning-count>0 / 3</b></div><button type="button" class="danger" data-detail-kick-action>Kicken</button><button type="button" data-detail-rank-action>Rolle ändern</button><button type="button" class="success" data-detail-promote-action>Befördern</button><button type="button" class="warning" data-detail-demote-action>Degradieren</button><button type="button" data-detail-warn-action>Verwarnung ausstellen</button></aside>
+  </div>
+</dialog>
+
 <script>
   const page = document.querySelector("[data-team-preview]");
   const api = page?.getAttribute("data-api");
@@ -259,7 +334,7 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   const isAdmin = page?.dataset.isAdmin === "true";
   const featureEnabled = page?.dataset.featureEnabled === "true";
 
-  if (page && api && (section === "meins" || section === "posteingang" || section === "kummerkasten" || section === "kalender" || section === "dokumente" || section === "nutzerliste" || section === "faelle" || section === "widersprueche" || section === "meldungen" ||
+  if (page && api && (section === "meins" || section === "posteingang" || section === "kummerkasten" || section === "nachrichten" || section === "kalender" || section === "dokumente" || section === "team" || section === "tickets" || section === "nutzerliste" || section === "faelle" || section === "widersprueche" || section === "meldungen" ||
     (section === "ausschreibungen" && featureEnabled) ||
     (section === "eingang" && canReviewApplications && featureEnabled))) {
     const request = async (action, payload) => {
@@ -290,7 +365,9 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
     };
 
     const formatDate = (value) => {
+      if (typeof value !== "string" || !value) return "Datum unbekannt";
       const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+      if (!year || !month || !day) return "Datum unbekannt";
       return new Date(year, month - 1, day).toLocaleDateString("de-DE");
     };
 
@@ -300,6 +377,123 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
       const day = String(date.getDate()).padStart(2, "0");
       return `${year}-${month}-${day}`;
     };
+
+    const detailDialog = document.querySelector("[data-member-detail]");
+    const setDetailText = (selector, value) => {
+      const element = detailDialog.querySelector(selector);
+      if (element) element.textContent = value || "—";
+    };
+    const openMemberDetails = async (member, data) => {
+      const teamRoleIds = [...data.config.rankRoleIds, ...data.config.leadRoleIds];
+      const roleNames = (member.roles || []).map((id) => data.roles?.find((role) => role.id === id)?.name).filter(Boolean);
+      const teamRoleNames = roleNames.filter((name) => data.roles?.some((role) => role.name === name && teamRoleIds.includes(role.id)));
+      const avatar = detailDialog.querySelector("[data-detail-avatar]");
+      avatar.src = member.avatar
+        ? `https://cdn.discordapp.com/avatars/${member.userId}/${member.avatar}.png?size=128`
+        : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(member.userId) >> 22n) % 6}.png`;
+      setDetailText("[data-detail-name]", member.nickname || member.username);
+      setDetailText("[data-detail-handle]", `@${member.username}`);
+      setDetailText("[data-detail-rank]", teamRoleNames.at(-1) || "Servermitglied");
+      setDetailText("[data-detail-username]", member.username);
+      setDetailText("[data-detail-id]", member.userId);
+      setDetailText("[data-detail-roles]", roleNames.join(", ") || "Keine Rolle");
+      setDetailText("[data-detail-joined]", member.joinedAt ? new Date(member.joinedAt).toLocaleDateString("de-DE") : "Nicht verfügbar");
+      setDetailText("[data-detail-status]", member.status?.status === "inactive" ? "Inaktiv" : member.status?.status === "limited" ? "Eingeschränkt" : "Aktiv");
+      const cases = (data.caseActivity || data.activity || []).filter((entry) => entry.target_id === member.userId);
+      const warnings = cases.filter((entry) => /warn|verwarn/i.test(entry.action || ""));
+      const absences = (data.absenceRequests || []).filter((entry) => entry.user_id === member.userId);
+      const probation = (data.probations || []).filter((entry) => entry.user_id === member.userId && ["active", "decision_pending"].includes(entry.effectiveStatus || entry.status));
+      setDetailText("[data-detail-cases]", String(cases.length));
+      setDetailText("[data-detail-tickets]", String((data.ticketTranscripts || []).filter((entry) => entry.owner_id === member.userId).length + (data.tickets || []).filter((entry) => entry.ownerId === member.userId).length));
+      const fill = (selector, rows, emptyText, render) => {
+        const container = detailDialog.querySelector(selector);
+        container.replaceChildren();
+        if (!rows.length) container.append(createText("p", "table-empty", emptyText));
+        for (const row of rows) container.append(render(row));
+      };
+      const entryNode = (title, meta, body) => {
+        const item = createText("article", "member-detail-entry");
+        item.append(createText("strong", "", title), createText("small", "", meta || ""));
+        if (body) item.append(createText("p", "", body));
+        return item;
+      };
+      fill("[data-detail-case-list]", cases, "Keine Fälle gefunden.", (entry) => entryNode(entry.action || "Fall", formatDate(entry.created_at), entry.reason));
+      fill("[data-detail-warning-list]", warnings, "Keine Verwarnungen gefunden.", (entry) => entryNode("Verwarnung", formatDate(entry.created_at), entry.reason));
+      fill("[data-detail-absence-list]", absences, "Keine Abwesenheiten gefunden.", (entry) => entryNode(`${formatDate(entry.start_date)} – ${formatDate(entry.end_date)}`, entry.status, entry.reason));
+      fill("[data-detail-probation]", probation, "Keine laufende Probezeit.", (entry) => entryNode(`${formatDate(entry.start_date)} – ${formatDate(entry.end_date)}`, entry.effectiveStatus || entry.status, entry.decision_note));
+      const notes = detailDialog.querySelector("[data-detail-note-list]");
+      notes.replaceChildren(member.status?.note ? entryNode("Teamnotiz", member.status.updated_at ? formatDate(member.status.updated_at) : "", member.status.note) : createText("p", "muted", "Für dieses Teammitglied sind noch keine Notizen hinterlegt."));
+      const rankAction = detailDialog.querySelector("[data-detail-rank-action]");
+      rankAction.hidden = !canLead || !data.features?.ranks || !member.roles.some((id) => data.config.rankRoleIds.includes(id));
+      rankAction.onclick = async () => {
+        const available = data.roles.filter((role) => data.config.rankRoleIds.includes(role.id));
+        const choice = prompt(`Rang ändern für ${member.username}. Verfügbare Ränge: ${available.map((role) => role.name).join(", ")}. Gib den exakten Rangnamen ein:`);
+        if (!choice) return;
+        const rank = available.find((role) => role.name.toLocaleLowerCase("de") === choice.trim().toLocaleLowerCase("de"));
+        if (!rank) return alert("Diesen Teamrang gibt es nicht.");
+        try { await request("change_rank", { userId: member.userId, rankRoleId: rank.id }); await loadAndRender(); alert("Der Rang wurde geändert."); }
+        catch (error) { alert(error.message); }
+      };
+      const currentRankIndex = data.config.rankRoleIds.findIndex((id) => member.roles.includes(id));
+      const changeRankBy = async (step) => {
+        const nextId = data.config.rankRoleIds[currentRankIndex + step];
+        if (!nextId) return alert("Für dieses Mitglied gibt es keinen weiteren Rang in dieser Richtung.");
+        try { await request("change_rank", { userId: member.userId, rankRoleId: nextId }); await loadAndRender(); detailDialog.close(); }
+        catch (error) { alert(error.message); }
+      };
+      const promoteAction = detailDialog.querySelector("[data-detail-promote-action]");
+      const demoteAction = detailDialog.querySelector("[data-detail-demote-action]");
+      const rankCanChange = canLead && data.features?.ranks && currentRankIndex >= 0;
+      promoteAction.hidden = !rankCanChange; demoteAction.hidden = !rankCanChange;
+      promoteAction.onclick = () => changeRankBy(-1);
+      demoteAction.onclick = () => changeRankBy(1);
+      const warnAction = detailDialog.querySelector("[data-detail-warn-action]");
+      const kickAction = detailDialog.querySelector("[data-detail-kick-action]");
+      warnAction.hidden = !canLead; kickAction.hidden = !canLead;
+      warnAction.onclick = async () => {
+        const reason = prompt(`Grund für die Verwarnung an ${member.username}:`);
+        if (!reason?.trim()) return;
+        try {
+          const result = await request("member_warn", { userId: member.userId, reason: reason.trim() });
+          setDetailText("[data-detail-warning-count]", `${result.warningCount} / ${result.warningLimit}`);
+          if (result.automaticAction) alert(result.automaticAction);
+          const profile = await request("member_profile", { userId: member.userId });
+          fill("[data-detail-warning-list]", profile.warnings || [], "Keine Verwarnungen gefunden.", (entry) => entryNode("Verwarnung", formatDate(entry.createdAt), entry.reason));
+        } catch (error) { alert(error.message); }
+      };
+      kickAction.onclick = async () => {
+        if (!confirm(`${member.username} wirklich vom Server entfernen?`)) return;
+        const reason = prompt("Grund für das Entfernen:");
+        if (!reason?.trim()) return;
+        try { await request("member_kick", { userId: member.userId, reason: reason.trim() }); detailDialog.close(); await loadAndRender(); }
+        catch (error) { alert(error.message); }
+      };
+      const probationAction = detailDialog.querySelector("[data-detail-probation-action]");
+      probationAction.hidden = !canLead || !data.features?.probation;
+      probationAction.onclick = async () => {
+        const endDate = prompt("Enddatum der Probezeit (JJJJ-MM-TT):");
+        if (!endDate) return;
+        const note = prompt("Notiz zur Probezeit:") || "";
+        try { await request("probation_start", { userId: member.userId, endDate, note }); await loadAndRender(); detailDialog.close(); }
+        catch (error) { alert(error.message); }
+      };
+      detailDialog.querySelectorAll("[data-detail-tab]").forEach((tab) => {
+        tab.classList.toggle("active", tab.dataset.detailTab === "overview");
+        tab.onclick = () => {
+          detailDialog.querySelectorAll("[data-detail-tab]").forEach((item) => item.classList.toggle("active", item === tab));
+          detailDialog.querySelectorAll("[data-detail-panel]").forEach((panel) => { panel.hidden = panel.dataset.detailPanel !== tab.dataset.detailTab; });
+        };
+      });
+      try {
+        const profile = await request("member_profile", { userId: member.userId });
+        const warningsData = profile.warnings || [];
+        setDetailText("[data-detail-warning-count]", `${profile.warningCount ?? warningsData.length} / ${profile.warningLimit || 3}`);
+        fill("[data-detail-warning-list]", warningsData, "Keine Verwarnungen gefunden.", (entry) => entryNode("Verwarnung", formatDate(entry.createdAt), entry.reason));
+      } catch (error) { setDetailText("[data-detail-warning-count]", "Nicht verfügbar"); }
+      detailDialog.showModal();
+    };
+    detailDialog.querySelectorAll("[data-member-close]").forEach((button) => button.addEventListener("click", () => detailDialog.close()));
+    detailDialog.addEventListener("click", (event) => { if (event.target === detailDialog) detailDialog.close(); });
 
     const loadAndRender = async () => {
       const data = await load();
@@ -348,9 +542,95 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
             } catch (error) { complaintStatus.textContent = error.message; }
           });
         }
-      } else if (["posteingang", "kummerkasten", "kalender", "dokumente", "faelle", "widersprueche", "meldungen", "nutzerliste"].includes(section)) {
+      } else if (section === "team") {
+        const list = page.querySelector("[data-team-list]");
+        const search = page.querySelector("[data-team-search]");
+        const rankFilter = page.querySelector("[data-team-rank-filter]");
+        const members = data.teamMembers || [];
+        page.querySelector("[data-team-member-count]").textContent = `${members.length} Mitglieder`;
+        const roleIds = [...new Set(members.flatMap((member) => member.roles.filter((roleId) =>
+          data.config.rankRoleIds.includes(roleId) || data.config.leadRoleIds.includes(roleId),
+        )))];
+        for (const roleId of roleIds) {
+          const role = data.roles?.find((entry) => entry.id === roleId);
+          if (role) rankFilter.append(new Option(role.name, roleId));
+        }
+        const limitedCount = members.filter((member) => member.status?.status === "limited").length;
+        const inactiveCount = members.filter((member) => member.status?.status === "inactive").length;
+        page.querySelector("[data-team-stat-active]").textContent = String(members.length - inactiveCount);
+        page.querySelector("[data-team-stat-probation]").textContent = String((data.probations || []).filter((entry) => entry.effectiveStatus === "active").length);
+        page.querySelector("[data-team-stat-limited]").textContent = String(limitedCount);
+        page.querySelector("[data-team-stat-inactive]").textContent = String(inactiveCount);
+        const renderTeam = () => {
+          list.replaceChildren();
+          const query = search.value.trim().toLocaleLowerCase("de");
+          const filtered = members.filter((member) => {
+            const matchesSearch = `${member.username} ${member.nickname || ""} ${member.userId}`.toLocaleLowerCase("de").includes(query);
+            const matchesRole = rankFilter.value === "all" || member.roles.includes(rankFilter.value);
+            return matchesSearch && matchesRole;
+          });
+          if (!filtered.length) list.append(createText("p", "table-empty", members.length ? "Keine Teammitglieder gefunden." : "Noch keine Teamrollen für diesen Server eingerichtet."));
+          for (const member of filtered) {
+            const row = createText("article", "team-member-row");
+            row.tabIndex = 0; row.setAttribute("role", "button"); row.setAttribute("aria-label", `Profil von ${member.username} öffnen`);
+            const identity = createText("div", "team-member-identity");
+            const avatar = document.createElement("img");
+            avatar.alt = "";
+            avatar.loading = "lazy";
+            avatar.src = member.avatar
+              ? `https://cdn.discordapp.com/avatars/${member.userId}/${member.avatar}.png?size=64`
+              : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(member.userId) >> 22n) % 6}.png`;
+            const userText = createText("div", "team-member-user");
+            userText.append(createText("strong", "", member.username), createText("small", "", `@${member.nickname || member.username}`));
+            identity.append(avatar, userText);
+            const rankIds = member.roles.filter((roleId) => data.config.rankRoleIds.includes(roleId));
+            const rankNames = [...rankIds, ...member.roles.filter((roleId) => data.config.leadRoleIds.includes(roleId))]
+              .map((id) => data.roles?.find((role) => role.id === id)?.name).filter(Boolean);
+            const roleCell = createText("div", "team-member-role");
+            for (const roleName of rankNames.length ? rankNames : ["Teammitglied"]) roleCell.append(createText("span", "team-rank-badge", roleName));
+            const joined = member.joinedAt ? new Date(member.joinedAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+            const statusName = member.status?.status === "limited" ? "Eingeschränkt" : member.status?.status === "inactive" ? "Inaktiv" : "Aktiv";
+            const statusCell = createText("span", `team-status-badge team-status-${member.status?.status || "active"}`, statusName);
+            const action = createText("span", "team-member-action", "›");
+            row.append(identity, roleCell, createText("span", "team-member-joined", joined), statusCell, action);
+            row.onclick = () => openMemberDetails(member, data);
+            row.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openMemberDetails(member, data); } };
+            list.append(row);
+          }
+        };
+        search.oninput = renderTeam; rankFilter.onchange = renderTeam; renderTeam();
+      } else if (section === "tickets") {
+        const list = page.querySelector("[data-ticket-list]");
+        if (list) {
+          const tickets = data.tickets || [];
+          const team = data.teamMembers || [];
+          page.querySelector("[data-ticket-count]").textContent = `${tickets.length} offene Tickets`;
+          list.replaceChildren();
+          if (!tickets.length) list.append(createText("p", "table-empty", "Zurzeit sind keine offenen Tickets vorhanden."));
+          for (const ticket of tickets) {
+            const row = createText("article", "absence-request ticket-row");
+            const details = createText("div", "absence-request-details");
+            details.append(createText("strong", "", `#${ticket.name}`), createText("small", "", ticket.ownerId ? `Ersteller: ${data.guildMembers?.find((member) => member.userId === ticket.ownerId)?.username || ticket.ownerId}` : "Ersteller unbekannt"));
+            const link = createText("a", "ticket-open-link", "Ticket öffnen ↗");
+            link.href = `https://discord.com/channels/${page.dataset.api.split("/").at(-2)}/${ticket.id}`;
+            link.target = "_blank"; link.rel = "noreferrer";
+            details.append(link); row.append(details);
+            const assign = document.createElement("select"); assign.className = "ticket-assignment"; assign.setAttribute("aria-label", `Ticket #${ticket.name} zuweisen`);
+            assign.append(new Option("Nicht zugewiesen", ""));
+            for (const member of team) assign.append(new Option(member.username, member.userId));
+            assign.value = ticket.assignedUserId || "";
+            assign.onchange = async () => {
+              assign.disabled = true;
+              try { if (assign.value) await request("assign_ticket", { channelId: ticket.id, userId: assign.value }); else assign.value = ticket.assignedUserId || ""; }
+              catch (error) { window.alert(error.message); assign.value = ticket.assignedUserId || ""; }
+              finally { assign.disabled = false; }
+            };
+            row.append(assign); list.append(row);
+          }
+        }
+      } else if (["posteingang", "kummerkasten", "nachrichten", "kalender", "dokumente", "faelle", "widersprueche", "meldungen", "nutzerliste"].includes(section)) {
         const items = data.workspaceItems || [];
-        const typeBySection = { posteingang: "complaint", kummerkasten: "complaint", kalender: "calendar", dokumente: "document", faelle: "case", widersprueche: "appeal", meldungen: "report" };
+        const typeBySection = { posteingang: "complaint", kummerkasten: "complaint", nachrichten: "post", kalender: "calendar", dokumente: "document", faelle: "case", widersprueche: "appeal", meldungen: "report" };
         const itemType = typeBySection[section];
         const list = page.querySelector("[data-workspace-list]");
         if (list) {
@@ -360,11 +640,11 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
           const open = page.querySelector("[data-workspace-open]"); if (open) open.textContent = String(openCount);
           const done = page.querySelector("[data-workspace-done]"); if (done) done.textContent = String(visible.length - openCount);
           list.replaceChildren();
-          if (!visible.length) list.append(createText("p", "table-empty", section === "kummerkasten" || section === "posteingang" ? "Noch keine Anliegen vorhanden." : section === "kalender" ? "Noch keine Termine geplant." : section === "dokumente" ? "Noch keine Dokumente erstellt." : "Noch keine Einträge vorhanden."));
+          if (!visible.length) list.append(createText("p", "table-empty", section === "kummerkasten" || section === "posteingang" ? "Noch keine Anliegen vorhanden." : section === "nachrichten" ? "Noch keine Nachrichten veröffentlicht." : section === "kalender" ? "Noch keine Termine geplant." : section === "dokumente" ? "Noch keine Dokumente erstellt." : "Noch keine Einträge vorhanden."));
           for (const item of visible) {
             const row = createText("article", "absence-request workspace-item");
             const details = createText("div", "absence-request-details");
-            const author = item.item_type === "complaint" ? (item.is_anonymous ? "Anonym" : (data.guildMembers || []).find((member) => member.userId === item.created_by)?.username || "Teammitglied") : "";
+            const author = item.item_type === "complaint" ? (item.is_anonymous ? "Anonym" : (data.guildMembers || []).find((member) => member.userId === item.created_by)?.username || "Teammitglied") : item.item_type === "post" ? (data.guildMembers || []).find((member) => member.userId === item.created_by)?.username || "Teamleitung" : "";
             details.append(createText("strong", "", [author, item.title].filter(Boolean).join(" · ")));
             if (item.start_at) details.append(createText("small", "", `${new Date(item.start_at).toLocaleString("de-DE")} – ${new Date(item.end_at).toLocaleString("de-DE")}`));
             details.append(createText("p", "", item.body || ""));
@@ -381,21 +661,104 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
             }
             list.append(row);
           }
+          if (section === "faelle") {
+            const caseActivity = data.caseActivity || data.activity || [];
+            const moderationCases = caseActivity.filter((entry) => entry.action !== "report");
+            const transcripts = data.ticketTranscripts || [];
+            const openTickets = data.tickets || [];
+            const totalCount = visible.length + moderationCases.length + transcripts.length + openTickets.length;
+            page.querySelector("[data-case-total]").textContent = String(totalCount);
+            page.querySelector("[data-case-support]").textContent = String(visible.length);
+            page.querySelector("[data-case-ticket]").textContent = String(transcripts.length + openTickets.length);
+            page.querySelector("[data-case-moderation]").textContent = String(moderationCases.length);
+            if (totalCount > 0) list.querySelector(".table-empty")?.remove();
+            for (const ticket of openTickets) {
+              const row = createText("article", "absence-request workspace-item");
+              const details = createText("div", "absence-request-details");
+              details.append(createText("strong", "", `Offenes Ticket · #${ticket.name}`), createText("p", "", `Ersteller: ${data.guildMembers?.find((member) => member.userId === ticket.ownerId)?.username || ticket.ownerId || "Unbekannt"}`));
+              const link = createText("a", "ticket-open-link", "Ticket öffnen ↗"); link.href = `https://discord.com/channels/${page.dataset.api.split("/").at(-2)}/${ticket.id}`; link.target = "_blank"; link.rel = "noreferrer";
+              details.append(link); row.append(details); list.append(row);
+            }
+            for (const transcript of transcripts) {
+              const row = createText("article", "absence-request workspace-item");
+              const details = createText("div", "absence-request-details");
+              details.append(createText("strong", "", `Ticket · #${transcript.ticket_name}`), createText("small", "", `Geschlossen am ${formatDate(transcript.created_at)}`), createText("p", "", `Abschlussgrund: ${transcript.closed_reason || "Kein Grund hinterlegt"}`));
+              row.append(details); list.append(row);
+            }
+            for (const entry of moderationCases) {
+              const row = createText("article", "absence-request workspace-item");
+              const details = createText("div", "absence-request-details");
+              details.append(createText("strong", "", `${entry.action} · ${entry.target_id || "Serveraktion"}`), createText("small", "", `Bearbeiter: ${data.guildMembers?.find((member) => member.userId === entry.moderator_id)?.username || entry.moderator_id} · ${formatDate(entry.created_at)}`), createText("p", "", entry.reason || "Kein Grund hinterlegt"));
+              row.append(details); list.append(row);
+            }
+          }
+          if (section === "meldungen") {
+            const reports = (data.caseActivity || data.activity || []).filter((entry) => entry.action === "report");
+            if (visible.length + reports.length > 0) list.querySelector(".table-empty")?.remove();
+            for (const report of reports) {
+              const row = createText("article", "absence-request workspace-item");
+              const details = createText("div", "absence-request-details");
+              details.append(createText("strong", "", `Meldung · ${data.guildMembers?.find((member) => member.userId === report.target_id)?.username || report.target_id || "Nutzer"}`), createText("small", "", `Gemeldet von ${data.guildMembers?.find((member) => member.userId === report.moderator_id)?.username || report.moderator_id} · ${formatDate(report.created_at)}`), createText("p", "", report.reason || "Kein Grund hinterlegt"));
+              row.append(details); list.prepend(row);
+            }
+          }
         }
         const membersList = page.querySelector("[data-member-list]");
         if (membersList) {
           const search = page.querySelector("[data-member-search]");
+          const roleFilter = page.querySelector("[data-member-role-filter]");
+          const members = data.guildMembers || [];
+          const teamRoleIds = [...data.config.rankRoleIds, ...data.config.leadRoleIds];
+          const roleIds = [...new Set(members.flatMap((member) => member.roles))]
+            .filter((id) => data.roles?.some((role) => role.id === id));
+          for (const roleId of roleIds) {
+            const role = data.roles.find((entry) => entry.id === roleId);
+            if (role) roleFilter.append(new Option(role.name, roleId));
+          }
+          const isTeamMember = (member) => member.roles.some((roleId) => teamRoleIds.includes(roleId));
+          const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+          const recentMembers = members.filter((member) => member.joinedAt && new Date(member.joinedAt).getTime() >= sevenDaysAgo).length;
+          const teamCount = members.filter(isTeamMember).length;
+          page.querySelector("[data-user-count]").textContent = `${members.length} Nutzer`;
+          page.querySelector("[data-user-stat-total]").textContent = String(members.length);
+          page.querySelector("[data-user-stat-new]").textContent = String(recentMembers);
+          page.querySelector("[data-user-stat-team]").textContent = String(teamCount);
+          page.querySelector("[data-user-stat-other]").textContent = String(members.length - teamCount);
           const renderMembers = () => {
             membersList.replaceChildren();
-            const members = (data.guildMembers || []).filter((member) => `${member.username} ${member.userId}`.toLowerCase().includes(search.value.toLowerCase()));
-            if (!members.length) membersList.append(createText("p", "table-empty", "Keine Mitglieder gefunden."));
-            for (const member of members) {
-              const row = createText("article", "absence-request");
-              row.append(createText("strong", "", member.username), createText("small", "", member.userId), createText("span", "", member.roles.map((id) => data.roles?.find((role) => role.id === id)?.name).filter(Boolean).join(", ") || "Keine Rollen"));
+            const query = search.value.trim().toLocaleLowerCase("de");
+            const filtered = members.filter((member) => {
+              const matchesSearch = `${member.username} ${member.nickname || ""} ${member.userId}`.toLocaleLowerCase("de").includes(query);
+              const matchesRole = roleFilter.value === "all" || member.roles.includes(roleFilter.value);
+              return matchesSearch && matchesRole;
+            });
+            if (!filtered.length) membersList.append(createText("p", "table-empty", members.length ? "Keine Nutzer entsprechen deiner Suche." : "Es konnten keine Servermitglieder geladen werden."));
+            for (const member of filtered) {
+              const row = createText("article", "team-member-row");
+              row.tabIndex = 0; row.setAttribute("role", "button"); row.setAttribute("aria-label", `Profil von ${member.username} öffnen`);
+              const identity = createText("div", "team-member-identity");
+              const avatar = document.createElement("img"); avatar.alt = ""; avatar.loading = "lazy";
+              avatar.src = member.avatar
+                ? `https://cdn.discordapp.com/avatars/${member.userId}/${member.avatar}.png?size=64`
+                : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(member.userId) >> 22n) % 6}.png`;
+              const userText = createText("div", "team-member-user");
+              userText.append(createText("strong", "", member.username), createText("small", "", `@${member.nickname || member.username}`));
+              identity.append(avatar, userText);
+              const highestRole = data.roles?.find((role) => member.roles.includes(role.id));
+              const roleCell = createText("div", "team-member-role");
+              roleCell.append(createText("span", "team-rank-badge", highestRole?.name || "Keine Rolle"));
+              const joined = member.joinedAt
+                ? new Date(member.joinedAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
+                : "—";
+              const status = createText("span", `team-status-badge ${isTeamMember(member) ? "team-status-active" : "team-status-limited"}`, isTeamMember(member) ? "Im Team" : "Mitglied");
+              const action = createText("span", "team-member-action", "›");
+              row.append(identity, roleCell, createText("span", "team-member-joined", joined), status, action);
+              row.onclick = () => openMemberDetails(member, data);
+              row.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openMemberDetails(member, data); } };
               membersList.append(row);
             }
           };
-          search.oninput = renderMembers; renderMembers();
+          search.oninput = renderMembers; roleFilter.onchange = renderMembers; renderMembers();
         }
         const openButton = page.querySelector("[data-open-workspace-form]");
         if (openButton && canLead) {
@@ -852,15 +1215,92 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
 </script>
 
 <style>
+  :global(.workspace-item), :global(.ticket-row) { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 10px; padding: 16px; border: 1px solid #ffffff14; border-radius: 9px; background: linear-gradient(140deg, #191a22, #15161c); }
+  :global(.workspace-item .absence-request-details), :global(.ticket-row .absence-request-details) { display: grid; min-width: 0; gap: 7px; }
+  :global(.workspace-item .absence-request-details strong), :global(.ticket-row .absence-request-details strong) { color: #ecebf2; font-size: 13px; }
+  :global(.workspace-item .absence-request-details small), :global(.ticket-row .absence-request-details small) { color: #9093a0; font-size: 10px; }
+  :global(.workspace-item .absence-request-details p), :global(.ticket-row .absence-request-details p) { margin: 0; color: #b1b2bd; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+  :global(.ticket-open-link) { width: fit-content; color: #aa9fff; font-size: 11px; font-weight: 650; text-decoration: none; }
+  :global(.ticket-open-link:hover) { color: #c6bdff; text-decoration: underline; }
+  :global(.ticket-assignment) { min-width: 210px; min-height: 38px; padding: 7px 10px; border: 1px solid #ffffff1a; border-radius: 7px; color: #e3e2e9; background: #101116; font: inherit; font-size: 11px; }
+  :global(.ticket-assignment:focus) { outline: 2px solid #796af0; outline-offset: 1px; }
+  .team-list-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .team-list-toolbar { align-items: center; }
+  .team-list-toolbar .search-preview { width: min(100%, 360px); }
+  .team-list-toolbar select { width: min(100%, 220px); min-height: 38px; padding: 7px 10px; border: 1px solid #ffffff18; border-radius: 7px; color: #dedde6; background: #101217; font: inherit; font-size: 11px; }
+  .team-list-table { overflow: hidden; }
+  .team-table-head, :global(.team-member-row) { display: grid; grid-template-columns: minmax(230px, 1.4fr) minmax(160px, 1.1fr) minmax(160px, 1fr) minmax(125px, .75fr) 22px; align-items: center; gap: 12px; padding: 0 14px; }
+  .team-table-head { min-height: 38px; border-bottom: 1px solid #ffffff18; color: #9395a2; background: #17181e; font-size: 10px; font-weight: 750; letter-spacing: .04em; }
+  :global(.team-member-row) { min-height: 67px; border-bottom: 1px solid #ffffff13; transition: background .14s ease; }
+  :global(.team-member-row) { cursor: pointer; }
+  :global(.team-member-row:focus-visible) { outline: 2px solid #796af0; outline-offset: -2px; }
+  :global(.team-member-row:last-child) { border-bottom: 0; }
+  :global(.team-member-row:hover) { background: #191a21; }
+  :global(.team-member-identity) { display: flex; min-width: 0; align-items: center; gap: 10px; }
+  :global(.team-member-identity img) { width: 36px; height: 36px; flex: 0 0 36px; border: 1px solid #ffffff1b; border-radius: 50%; object-fit: cover; background: #252631; }
+  :global(.team-member-user) { display: grid; min-width: 0; gap: 4px; }
+  :global(.team-member-user strong) { overflow: hidden; color: #e9e8ef; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.team-member-user small) { overflow: hidden; color: #8f919d; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.team-member-role) { display: flex; flex-wrap: wrap; gap: 5px; }
+  :global(.team-rank-badge) { display: inline-flex; min-height: 24px; align-items: center; padding: 0 9px; border: 1px solid #47708f55; border-radius: 6px; color: #d3ebff; background: #24465d; font-size: 10px; font-weight: 650; }
+  :global(.team-member-joined) { color: #c1c1c9; font-size: 11px; font-variant-numeric: tabular-nums; }
+  :global(.team-status-badge) { width: fit-content; padding: 5px 9px; border: 1px solid #2e714d66; border-radius: 999px; color: #a2e3bc; background: #1d3828; font-size: 10px; font-weight: 650; }
+  :global(.team-status-limited) { border-color: #9c753d66; color: #f0cf93; background: #3b3020; }
+  :global(.team-status-member) { border-color: #ffffff19; color: #c1c3ce; background: #25262d; }
+  :global(.team-status-inactive) { border-color: #ffffff19; color: #b6b7c1; background: #25262d; }
+  :global(.team-member-action) { color: #777987; font-size: 20px; text-align: right; }
+  .member-detail-dialog { width: min(1120px, calc(100vw - 32px)); max-width: none; max-height: min(850px, calc(100vh - 32px)); padding: 0; overflow: auto; border: 1px solid #34353f; border-radius: 14px; color: #e9e8ef; background: #111217; box-shadow: 0 25px 90px #000b; }
+  .member-detail-dialog::backdrop { background: #05060bcc; backdrop-filter: blur(5px); }
+  .member-detail-shell { display: grid; grid-template-columns: minmax(0, 1fr) 230px; }
+  .member-detail-header { position: relative; display: flex; grid-column: 1 / -1; align-items: center; gap: 14px; min-height: 94px; margin: 14px 14px 0; padding: 14px 18px; border: 1px solid #354153; border-radius: 10px; background: linear-gradient(110deg, #17181d, #172634); }
+  .member-detail-back, .member-detail-x { width: 36px; height: 36px; border: 1px solid #ffffff20; border-radius: 8px; color: #dddce6; background: #202127; font-size: 18px; cursor: pointer; }
+  .member-detail-header img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; }
+  .member-detail-identity { min-width: 0; }
+  .member-detail-identity h2 { margin: 0; font-size: 20px; }
+  .member-detail-identity p { margin: 4px 0 0; color: #999ba8; font-size: 12px; }
+  .member-detail-rank { margin-left: auto; align-self: flex-end; color: #51adf0; font-size: clamp(14px, 2vw, 26px); font-weight: 800; text-align: right; text-transform: uppercase; }
+  .member-detail-x { position: absolute; top: 8px; right: 8px; width: 27px; height: 27px; border: 0; background: transparent; }
+  .member-detail-tabs { display: flex; grid-column: 1; gap: 5px; margin: 10px 8px 0 14px; padding: 5px; border-radius: 8px; background: #1b1c22; }
+  .member-detail-tabs button { flex: 1; min-height: 34px; border: 0; border-radius: 6px; color: #999ba8; background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
+  .member-detail-tabs button.active { color: #121319; background: #7062ed; }
+  .member-detail-content { grid-column: 1; display: grid; gap: 10px; min-width: 0; padding: 10px 14px 14px; }
+  .member-detail-content [hidden] { display: none; }
+  .member-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .7fr); gap: 10px; }
+  .member-detail-content .preview-card { padding: 16px; }
+  .member-detail-content h3 { margin: 0 0 12px; font-size: 15px; }
+  .member-detail-probation-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .member-detail-probation-heading h3 { margin: 0; }
+  .member-detail-probation-heading button { padding: 7px 10px; border: 1px solid #6559c8; border-radius: 6px; color: #aaa0ff; background: #211f33; font: inherit; font-size: 11px; cursor: pointer; }
+  .member-detail-probation-heading button[hidden] { display: none; }
+  .member-detail-stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .member-detail-stat-grid > div, .member-detail-facts > div { display: grid; gap: 5px; padding: 10px; border-radius: 7px; background: #191a20; }
+  .member-detail-stat-grid small, .member-detail-facts dt { color: #9698a5; font-size: 10px; }
+  .member-detail-stat-grid strong, .member-detail-facts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 650; }
+  .member-detail-facts { display: grid; gap: 6px; margin: 0; }
+  .member-detail-entry { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid #ffffff13; }
+  .member-detail-entry strong { font-size: 12px; }
+  .member-detail-entry small, .member-detail-entry p, .member-detail-content .muted { margin: 0; color: #9698a5; font-size: 11px; line-height: 1.5; }
+  .member-detail-actions { grid-column: 2; grid-row: 3; display: flex; flex-direction: column; gap: 7px; align-self: start; margin: 10px 14px 14px 0; padding: 14px; border: 1px solid #34353f; border-radius: 9px; }
+  .member-detail-actions strong { margin-bottom: 3px; color: #9698a5; font-size: 10px; text-transform: uppercase; }
+  .member-detail-actions button { min-height: 34px; padding: 7px 9px; border: 1px solid #6559c8; border-radius: 6px; color: #aaa0ff; background: #211f33; font: inherit; font-size: 11px; text-align: left; cursor: pointer; }
+  .member-detail-warning-count { display: flex; justify-content: space-between; padding: 10px 8px; border-radius: 6px; background: #191a20; color: #999ba8; font-size: 11px; }
+  .member-detail-warning-count b { color: #e9e8ef; }
+  .member-detail-actions button.danger { border-color: #772943; color: #ff657e; background: #2b1920; }
+  .member-detail-actions button.success { border-color: #236a48; color: #36d88b; background: #14281f; }
+  .member-detail-actions button.warning { border-color: #785221; color: #f0ad32; background: #2b2317; }
+  .member-detail-actions button[hidden] { display: none; }
+  @media (max-width: 760px) { .member-detail-shell { grid-template-columns: 1fr; } .member-detail-header, .member-detail-tabs, .member-detail-content, .member-detail-actions { grid-column: 1; } .member-detail-actions { grid-row: auto; margin: 0 14px 14px; } .member-detail-grid { grid-template-columns: 1fr; } .member-detail-tabs { margin-right: 14px; flex-wrap: wrap; } }
   :global(.document-back-link) { display: inline-flex; width: fit-content; align-items: center; gap: 8px; margin: 0 0 -7px; color: #a9a4c7; font-size: 11px; font-weight: 600; text-decoration: none; transition: color .16s ease; }
   :global(.document-back-link:hover) { color: #b7adff; }
   :global(.document-back-link span) { display: grid; width: 25px; height: 25px; place-items: center; border: 1px solid #ffffff18; border-radius: 7px; background: #191a21; font-size: 15px; }
-  :global(.workspace-create-form) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 12px; padding: 18px; }
+  :global(.workspace-create-form) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 12px; padding: 20px; border: 1px solid #ffffff16; border-radius: 11px; background: linear-gradient(145deg, #171820, #13141a); box-shadow: 0 12px 30px #00000018; }
   :global(.workspace-create-form label) { grid-column: 1 / -1; margin: 0 0 -8px; color: #c9c8d2; font-size: 11px; font-weight: 650; }
   :global(.workspace-create-form input), :global(.workspace-create-form textarea) { width: 100%; min-width: 0; min-height: 39px; padding: 10px 12px; border: 1px solid #ffffff1c; border-radius: 7px; outline: none; color: #e8e7ee; background: #101116; font: inherit; font-size: 12px; transition: border-color .16s ease, box-shadow .16s ease; }
   :global(.workspace-create-form input:focus), :global(.workspace-create-form textarea:focus) { border-color: #796af0; box-shadow: 0 0 0 3px #796af022; }
   :global(.workspace-create-form textarea) { grid-column: 1 / -1; min-height: 95px; resize: vertical; }
-  :global(.workspace-create-form button) { grid-column: 1 / -1; justify-self: end; min-width: 120px; cursor: pointer; }
+  :global(.workspace-create-form button) { grid-column: 1 / -1; justify-self: end; min-width: 132px; min-height: 38px; padding: 0 15px; border: 1px solid #796bea; border-radius: 8px; color: #fff; background: linear-gradient(135deg, #7062e4, #5e51cc); font: inherit; font-size: 12px; font-weight: 700; box-shadow: 0 5px 14px #5949c52b; cursor: pointer; transition: transform .15s ease, box-shadow .15s ease, filter .15s ease; }
+  :global(.workspace-create-form button:hover) { transform: translateY(-1px); filter: brightness(1.08); box-shadow: 0 7px 18px #5949c544; }
+  :global(.workspace-create-form button:disabled) { opacity: .65; cursor: wait; }
   :global(.workspace-create-form .form-status) { grid-column: 1 / -1; }
   .preview-page { display: grid; gap: 18px; max-width: 1500px; margin: 0 auto; color: #e8e8ed; }
   .preview-heading, .calendar-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
@@ -1052,6 +1492,7 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   .document-row small, .document-meta { color: #9ca0ab; font-size: 10px; }
   .favorite-star { color: #e5ad46; text-align: center; }
   .list-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .list-stats.team-list-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .list-stats article { min-height: 60px; }
   .case-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .list-toolbar { display: flex; gap: 10px; }
@@ -1063,5 +1504,6 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   .table-empty { display: grid; min-height: 150px; place-items: center; padding: 20px; color: #9ca0ab; font-size: 12px; text-align: center; }
   @media (max-width: 1050px) { .mine-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mine-aside { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); } .mine-aside > :last-child { grid-column: 1 / -1; } }
   @media (max-width: 760px) { .preview-heading, .calendar-heading { align-items: flex-start; flex-direction: column; } .heading-actions { width: 100%; justify-content: space-between; } .mine-layout, .mine-aside { grid-template-columns: minmax(0, 1fr); } .mine-aside, .mine-aside > :last-child { grid-column: auto; } .documents-layout { grid-template-columns: minmax(0, 1fr); } .calendar-toolbar { align-items: flex-start; flex-direction: column; } .calendar-toolbar > div:last-child { width: 100%; flex-wrap: wrap; } .calendar-toolbar input { flex: 1 1 180px; } .case-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 760px) { .team-list-table { overflow-x: auto; } .team-table-head, :global(.team-member-row) { min-width: 780px; } .list-stats.team-list-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 520px) { .inbox-stats, .list-stats { grid-template-columns: minmax(0, 1fr); } .calendar-actions { flex-wrap: wrap; } .list-toolbar { flex-direction: column; } .list-toolbar .search-preview, .list-toolbar select { width: 100%; } .table-head { min-width: 620px; } .table-card { overflow-x: auto; } .preview-page { gap: 14px; } .inbox-request { align-items: flex-start; flex-direction: column; } .inbox-request-actions { width: 100%; } .inbox-request-actions button { flex: 1; } .applications-list :global(.application-entry-heading) { align-items: flex-start; flex-direction: column; } .portal-banner { min-height: 68px; padding: 10px; } .portal-banner strong { font-size: 15px; } .heading-actions { align-items: flex-start; flex-direction: column; } .position-table :global(.position-actions) { align-items: flex-end; flex-direction: column; } }
 </style>

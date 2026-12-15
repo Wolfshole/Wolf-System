@@ -5,6 +5,9 @@ import {
   fetchBotGuildMembers,
   fetchBotRoles,
   hasManageGuildPermission,
+  applyBotGuildTimeout,
+  banBotGuildMember,
+  kickBotGuildMember,
   readDashboardSession,
   setBotGuildMemberRank,
   setBotGuildMemberRoles,
@@ -17,8 +20,14 @@ import {
   createTeamApplication,
   deleteTeamPosition,
   getGuildTeamConfig,
+  getGuildTeamCareerSettings,
+  getGuildTeamDomains,
+  getGuildTeamCustomLinks,
   getGuildTeamFeatures,
+  getGuildSettings,
   getModerationActivity,
+  getWarningCount,
+  getWarnings,
   getTeamPosition,
   getTeamApplications,
   getTeamAbsenceRequests,
@@ -33,14 +42,22 @@ import {
   releaseTeamApplicationReview,
   resetStaleTeamApplicationReviews,
   getTeamTicketAssignments,
+  getGuildTicketTranscripts,
   getUserPreferences,
   reviewTeamAbsenceRequest,
+  recordModerationActivity,
   saveGuildTeamConfig,
+  saveGuildTeamCareerSettings,
+  saveGuildTeamDomains,
+  saveGuildTeamCustomLinks,
   saveTeamPosition,
   saveTeamPositionEditor,
+  storeWarning,
   setTeamMemberStatus,
   setTeamTicketAssignment,
   setGuildTeamFeature,
+  removeTemporaryBan,
+  scheduleTemporaryBan,
   updateTeamPosition,
   updateTeamProbation,
   hasBotJoinedGuild,
@@ -50,6 +67,7 @@ import {
   teamFeatureKeys,
   teamFeatureGroups,
 } from "../../../../lib/team-features.mjs";
+import { allTeamPermissionKeys, permissionsForTeamRoles } from "../../../../lib/team-careers.mjs";
 
 export const prerender = false;
 
@@ -141,12 +159,13 @@ async function getTeamAccess(request, guildId) {
 
   const guild = session.guilds.find((entry) => entry.id === guildId);
   const isAdmin = Boolean(guild && hasManageGuildPermission(guild));
-  const [config, member] = await Promise.all([
+  const [config, member, savedFeatures, careerSettings] = await Promise.all([
     getGuildTeamConfig(guildId),
     fetchBotGuildMember(guildId, session.user.id),
+    getGuildTeamFeatures(guildId),
+    getGuildTeamCareerSettings(guildId),
   ]);
   if (!member) return { response: new Response("Du bist kein Mitglied dieses Servers.", { status: 403 }) };
-  const savedFeatures = await getGuildTeamFeatures(guildId);
   const features = { ...defaultTeamFeatures, ...savedFeatures };
   const isLead = member.roles.some((roleId) => config.leadRoleIds.includes(roleId));
   if (!features.team_profile && !isAdmin) {
@@ -154,6 +173,9 @@ async function getTeamAccess(request, guildId) {
   }
   const isTeamMember = isAdmin || isLead ||
     member.roles.some((roleId) => config.rankRoleIds.includes(roleId));
+  const permissions = isAdmin || isLead
+    ? allTeamPermissionKeys
+    : permissionsForTeamRoles(careerSettings, member.roles);
   return {
     session,
     guild,
@@ -163,6 +185,8 @@ async function getTeamAccess(request, guildId) {
     isAdmin,
     isLead,
     isTeamMember,
+    careerSettings,
+    permissions,
   };
 }
 
@@ -182,11 +206,16 @@ export async function GET({ request, params }) {
     getTeamPositions(params.guildId),
     getTeamMemberStatuses(params.guildId),
   ]);
+  const careerSettings = await getGuildTeamCareerSettings(params.guildId);
   const response = {
     isAdmin: access.isAdmin,
     isLead: access.isLead,
     canReviewApplications: false,
     config: access.config,
+    careerSettings,
+    domains: await getGuildTeamDomains(params.guildId),
+    customLinks: await getGuildTeamCustomLinks(params.guildId),
+    permissions: access.permissions,
     features: access.features,
     roles,
     positions,
@@ -196,10 +225,19 @@ export async function GET({ request, params }) {
       note: "",
     },
   };
-  response.workspaceItems = access.isAdmin || access.isLead
-    ? await getTeamWorkspaceItems(params.guildId)
-    : (await getTeamWorkspaceItems(params.guildId, "complaint", access.session.user.id))
-      .filter((item) => !item.is_anonymous);
+  const workspaceItems = await getTeamWorkspaceItems(params.guildId);
+  const workspacePermission = {
+    post: "nachrichten", calendar: "kalender", document: "dokumente",
+    complaint: "kummerkasten", case: "faelle", appeal: "widersprueche", report: "meldungen",
+  };
+  const workspaceFeature = { complaint: "concerns", appeal: "appeals", document: "documents" };
+  response.workspaceItems = workspaceItems.filter((item) => {
+    const featureEnabled = !workspaceFeature[item.item_type] || access.features[workspaceFeature[item.item_type]];
+    if (!featureEnabled) return false;
+    if (access.isAdmin || access.isLead) return true;
+    return access.permissions.includes(workspacePermission[item.item_type]) &&
+      (item.item_type !== "complaint" || !item.is_anonymous || item.created_by === access.session.user.id);
+  });
   const probationRows = access.features.probation
     ? await getTeamProbations(
       params.guildId,
@@ -224,12 +262,13 @@ export async function GET({ request, params }) {
   }
 
   if (access.isAdmin || access.isLead) {
-    const [members, applications, assignments, channels, activity] = await Promise.all([
+    const [members, applications, assignments, channels, activity, ticketTranscripts] = await Promise.all([
       fetchBotGuildMembers(params.guildId),
       getTeamApplications(params.guildId),
       getTeamTicketAssignments(params.guildId),
       fetchBotGuildChannels(params.guildId),
       getModerationActivity(params.guildId),
+      getGuildTicketTranscripts(params.guildId),
     ]);
     const teamMembers = members.filter((member) =>
       member.roles.some((roleId) =>
@@ -247,7 +286,7 @@ export async function GET({ request, params }) {
         note: "",
       },
     }));
-    response.guildMembers = members.map(({ userId, username, avatar, roles }) => ({ userId, username, avatar, roles }));
+    response.guildMembers = members.map(({ userId, username, nickname, avatar, roles, joinedAt }) => ({ userId, username, nickname, avatar, roles, joinedAt }));
     response.applications = applications;
     response.availableMembers = members.map(({ userId, username }) => ({ userId, username }));
     response.tickets = channels
@@ -258,8 +297,10 @@ export async function GET({ request, params }) {
         ownerId: channel.topic.split(":")[3] || "",
         assignedUserId: ticketAssignments.get(channel.id) || "",
       }));
-    response.activity = access.features.activity ? activity : [];
-    if (!access.features.tickets) response.tickets = [];
+    response.activity = access.features.activity && (access.isAdmin || access.isLead || access.permissions.includes("performance")) ? activity : [];
+    response.caseActivity = access.isAdmin || access.isLead || access.permissions.some((permission) => ["faelle", "meldungen", "verwarnungen", "nutzerliste"].includes(permission)) ? activity : [];
+    response.ticketTranscripts = access.isAdmin || access.isLead || access.permissions.includes("faelle") ? ticketTranscripts : [];
+    if (!access.features.tickets || (!access.isAdmin && !access.isLead && !access.permissions.includes("tickets"))) response.tickets = [];
     response.probations = probationRows.map((probation) => {
       const member = membersById.get(probation.user_id);
       return {
@@ -283,8 +324,12 @@ export async function GET({ request, params }) {
     });
   } else {
     const members = await fetchBotGuildMembers(params.guildId);
-    response.guildMembers = members.map(({ userId, username, avatar, roles }) => ({ userId, username, avatar, roles }));
-    response.teamMembers = members
+    const showMemberDirectory = access.permissions.some((permission) => ["nutzerliste", "team", "faelle", "meldungen"].includes(permission));
+    const showTeamDirectory = access.permissions.some((permission) => ["team", "tickets"].includes(permission));
+    response.guildMembers = showMemberDirectory
+      ? members.map(({ userId, username, nickname, avatar, roles, joinedAt }) => ({ userId, username, nickname, avatar, roles, joinedAt }))
+      : [];
+    response.teamMembers = showTeamDirectory ? members
       .filter((member) => member.roles.some((roleId) =>
         access.config.rankRoleIds.includes(roleId) || access.config.leadRoleIds.includes(roleId),
       ))
@@ -298,7 +343,7 @@ export async function GET({ request, params }) {
           updated_at: status?.updated_at || null,
         },
         };
-      });
+      }) : [];
     response.probations = probationRows.map((probation) => ({
       ...probation,
       username: access.member.username,
@@ -324,6 +369,10 @@ export async function GET({ request, params }) {
         .filter((applicant) => applicantIds.has(applicant.userId))
         .map(({ userId, username }) => ({ userId, username }));
     }
+  }
+  if (!access.isAdmin && !access.isLead && !access.permissions.includes("eingang")) {
+    response.canReviewApplications = false;
+    response.applications = [];
   }
 
   return Response.json(response, {
@@ -357,10 +406,60 @@ export async function POST({ request, params }) {
     return Response.json({ ok: true, enabled: body.enabled });
   }
 
+  if (body.action === "custom_domain_save") {
+    if (!access.isAdmin) return new Response("Nur Server-Admins dürfen eigene Domains einrichten.", { status: 403 });
+    const normalizeHost = (value) => {
+      if (typeof value !== "string") return null;
+      const host = value.trim().toLowerCase().replace(/\.$/, "");
+      if (!host) return "";
+      if (host.length > 253 || host.includes("://") || host.includes("/") || host.includes("@") ||
+        !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) return null;
+      return host;
+    };
+    const dashboardHost = normalizeHost(body.dashboardHost);
+    const applicationsHost = normalizeHost(body.applicationsHost);
+    if (dashboardHost === null || applicationsHost === null ||
+      (dashboardHost && dashboardHost === applicationsHost)) {
+      return new Response("Gib zwei gültige, unterschiedliche Domains ohne https:// oder Pfad ein.", { status: 400 });
+    }
+    await saveGuildTeamDomains(params.guildId, dashboardHost, applicationsHost);
+    return Response.json({ ok: true, domains: { dashboardHost, applicationsHost } });
+  }
+
+  if (body.action === "custom_links_save") {
+    if (!access.isAdmin) return new Response("Nur Server-Admins dürfen eigene Team-Links bearbeiten.", { status: 403 });
+    if (!Array.isArray(body.links) || body.links.length > 30) {
+      return new Response("Du kannst höchstens 30 eigene Links speichern.", { status: 400 });
+    }
+    const ids = new Set();
+    const links = [];
+    for (const link of body.links) {
+      if (!link || typeof link.id !== "string" || !/^[\w-]{1,64}$/.test(link.id) || ids.has(link.id) ||
+        typeof link.label !== "string" || !link.label.trim() || link.label.trim().length > 40 ||
+        typeof link.url !== "string" || !link.url.trim() || link.url.trim().length > 500) {
+        return new Response("Jeder Link braucht einen eindeutigen Schlüssel, einen Namen und eine gültige Adresse.", { status: 400 });
+      }
+      const url = link.url.trim();
+      const safeRelative = url.startsWith("/") && !url.startsWith("//") && !url.includes("\\") && !/[\u0000-\u001f]/.test(url);
+      let safeAbsolute = false;
+      try {
+        const parsed = new URL(url);
+        safeAbsolute = ["https:", "http:"].includes(parsed.protocol) && Boolean(parsed.hostname);
+      } catch {}
+      if (!safeRelative && !safeAbsolute) return new Response("Links müssen interne Pfade oder HTTP(S)-Adressen sein.", { status: 400 });
+      ids.add(link.id);
+      links.push({ id: link.id, label: link.label.trim(), url });
+    }
+    await saveGuildTeamCustomLinks(params.guildId, links);
+    return Response.json({ ok: true, customLinks: links });
+  }
+
   if (body.action === "workspace_create") {
     const type = body.itemType;
     const allowedTypes = ["complaint", "post", "calendar", "document", "case", "appeal", "report"];
     if (!allowedTypes.includes(type)) return new Response("Ungültiger Eintragstyp.", { status: 400 });
+    const workspaceFeature = { complaint: "concerns", appeal: "appeals", document: "documents" }[type];
+    if (workspaceFeature && !access.features[workspaceFeature]) return new Response("Dieses Team-Modul ist derzeit deaktiviert.", { status: 409 });
     if (type === "complaint" && !access.isTeamMember) return new Response("Nur Teammitglieder können hier ein Anliegen einreichen.", { status: 403 });
     if (type !== "complaint" && !(access.isAdmin || access.isLead)) {
       return new Response("Nur die Teamleitung darf diesen Eintrag erstellen.", { status: 403 });
@@ -514,6 +613,118 @@ export async function POST({ request, params }) {
 
   if (!access.isTeamMember) {
     return new Response("Du hast keinen Zugriff auf die Teamverwaltung.", { status: 403 });
+  }
+
+  if (!access.isAdmin && !access.isLead) {
+    const requiredPermission = {
+      absence_request: "meins",
+      availability: "meins",
+      assign_ticket: "tickets",
+      probation_start: "probezeiten",
+      probation_decision: "probezeiten",
+      probation_extend: "probezeiten",
+      change_rank: "team",
+      member_warn: "nutzerliste",
+      member_kick: "nutzerliste",
+      workspace_create: body.itemType === "complaint" ? "kummerkasten" : "faelle",
+      application_review: "eingang",
+    }[body.action];
+    const profilePermissionDenied = body.action === "member_profile" &&
+      !access.permissions.some((permission) => ["nutzerliste", "team"].includes(permission));
+    if (profilePermissionDenied || (requiredPermission && !access.permissions.includes(requiredPermission))) {
+      return new Response("Diese Aktion ist für deine Laufbahn-Rechtegruppe nicht freigegeben.", { status: 403 });
+    }
+  }
+
+  if (["member_profile", "member_warn", "member_kick"].includes(body.action)) {
+    if (!isDiscordId(body.userId)) return new Response("Ungültige Nutzer-ID.", { status: 400 });
+    if (body.action === "member_profile") {
+      const [warnings, settings] = await Promise.all([
+        getWarnings(params.guildId, body.userId),
+        getGuildSettings(params.guildId),
+      ]);
+      const warningCount = await getWarningCount(params.guildId, body.userId, settings.moderation_settings.warning_window_days);
+      return Response.json({ warnings, warningCount, warningLimit: settings.moderation_settings.minimum_warnings });
+    }
+    if (!access.isAdmin && !access.isLead) return new Response("Nur die Teamleitung darf diese Aktion ausführen.", { status: 403 });
+    if (body.userId === access.session.user.id) return new Response("Du kannst diese Aktion nicht auf dich selbst anwenden.", { status: 403 });
+    const target = await fetchBotGuildMember(params.guildId, body.userId);
+    if (!target) return new Response("Dieses Mitglied wurde nicht gefunden.", { status: 404 });
+    const targetIsLead = target.roles.some((roleId) => access.config.leadRoleIds.includes(roleId));
+    if (!access.isAdmin && targetIsLead) return new Response("Du darfst keine Teamleitung verwalten.", { status: 403 });
+    const roles = await fetchBotRoles(params.guildId);
+    const roleById = new Map(roles.map((role) => [role.id, role]));
+    const highestPosition = (roleIds) => Math.max(0, ...roleIds.map((id) => roleById.get(id)?.position || 0));
+    const requesterPosition = highestPosition(access.member.roles);
+    const targetPosition = highestPosition(target.roles);
+    const targetHasAdminRole = target.roles.some((id) => {
+      const permissions = BigInt(roleById.get(id)?.permissions || "0");
+      return (permissions & (1n << 3n)) !== 0n;
+    });
+    if (!access.isAdmin && (targetHasAdminRole || requesterPosition <= targetPosition)) {
+      return new Response("Du kannst dieses Mitglied wegen seiner Rollen-Hierarchie nicht moderieren.", { status: 403 });
+    }
+    const moderationSettings = await getGuildSettings(params.guildId);
+    const moderationCommand = body.action === "member_warn" ? "warn" : body.action === "member_kick" ? "kick" : "";
+    if (moderationCommand && (moderationSettings.modules.moderation === false || moderationSettings.modules[moderationCommand] === false)) {
+      return new Response("Diese Moderationsaktion ist für den Server deaktiviert.", { status: 409 });
+    }
+    const blacklistedRoles = moderationSettings.moderation_roles?.blacklist || [];
+    if (target.roles.some((roleId) => blacklistedRoles.includes(roleId))) {
+      return new Response("Dieses Mitglied ist durch die Moderations-Blacklist geschützt.", { status: 403 });
+    }
+    if (body.action === "member_warn") {
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (!reason || reason.length > 500) return new Response("Gib einen Grund mit höchstens 500 Zeichen an.", { status: 400 });
+      const result = await storeWarning({
+        guildId: params.guildId,
+        userId: body.userId,
+        moderatorId: access.session.user.id,
+        reason,
+      });
+      await recordModerationActivity({ guildId: params.guildId, moderatorId: access.session.user.id, targetId: body.userId, action: "warn", reason }).catch((error) => console.error("[Dashboard] Verwarnung konnte nicht protokolliert werden:", error));
+      let automaticAction = "";
+      if (result.escalation) {
+        const actionReason = `Automatische Strafe nach Verwarnung: ${reason}`;
+        try {
+          if (result.escalation.action === "mute") {
+            await applyBotGuildTimeout(params.guildId, body.userId, result.escalation.mute_duration_minutes * 60_000, actionReason);
+            automaticAction = `Timeout für ${result.escalation.mute_duration_minutes} Minuten`;
+          } else if (result.escalation.action === "kick") {
+            await kickBotGuildMember(params.guildId, body.userId, actionReason);
+            automaticAction = "Mitglied wurde automatisch entfernt";
+          } else if (["temporary_ban", "permanent_ban"].includes(result.escalation.action)) {
+            const expiresAt = result.escalation.action === "temporary_ban"
+              ? Date.now() + result.escalation.temporary_ban_hours * 3_600_000
+              : null;
+            if (expiresAt) await scheduleTemporaryBan(params.guildId, body.userId, expiresAt);
+            try {
+              await banBotGuildMember(params.guildId, body.userId, actionReason);
+            } catch (error) {
+              if (expiresAt) await removeTemporaryBan(params.guildId, body.userId).catch(() => {});
+              throw error;
+            }
+            automaticAction = expiresAt ? `Temporärer Bann für ${result.escalation.temporary_ban_hours} Stunden` : "Dauerhafter Bann";
+          }
+          await recordModerationActivity({ guildId: params.guildId, moderatorId: access.session.user.id, targetId: body.userId, action: result.escalation.action, reason: actionReason }).catch((error) => console.error("[Dashboard] Automatische Strafe konnte nicht protokolliert werden:", error));
+        } catch (error) {
+          console.error(`[Dashboard] Automatische Warnungsstrafe für ${body.userId} fehlgeschlagen:`, error);
+          automaticAction = "Die Verwarnung wurde gespeichert, aber die automatische Strafe ist fehlgeschlagen. Prüfe Bot-Rechte und Rollenhierarchie.";
+        }
+      }
+      return Response.json({ ok: true, warningCount: result.warningCount, warningLimit: moderationSettings.moderation_settings.minimum_warnings, automaticAction }, { status: 201 });
+    }
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    if (!reason || reason.length > 500) return new Response("Gib einen Grund mit höchstens 500 Zeichen an.", { status: 400 });
+    try {
+      const kicked = await kickBotGuildMember(params.guildId, body.userId, reason);
+      if (!kicked) return new Response("Dieses Mitglied wurde nicht gefunden.", { status: 404 });
+    } catch (error) {
+      console.error(`[Dashboard] Nutzer ${body.userId} konnte nicht entfernt werden:`, error);
+      return new Response("Discord hat das Entfernen abgelehnt. Prüfe die Bot-Berechtigung „Mitglieder entfernen“ und die Rollen-Hierarchie.", { status: 502 });
+    }
+    await recordModerationActivity({ guildId: params.guildId, moderatorId: access.session.user.id, targetId: body.userId, action: "kick", reason }).catch((error) => console.error("[Dashboard] Kick konnte nicht protokolliert werden:", error));
+    return Response.json({ ok: true });
   }
 
   if (body.action === "absence_request") {
@@ -737,7 +948,58 @@ export async function POST({ request, params }) {
     }
     const rankRoleIds = requestedRankIds;
     await saveGuildTeamConfig(params.guildId, leadRoleIds, rankRoleIds);
+    const careerSettings = await getGuildTeamCareerSettings(params.guildId);
+    if (careerSettings.groups.length) {
+      const byRole = new Map(careerSettings.careers.map((career) => [career.roleId, career]));
+      const careers = rankRoleIds.map((roleId, index) => byRole.get(roleId) || ({
+        id: randomUUID(),
+        name: roleById.get(roleId)?.name || `Laufbahn ${index + 1}`,
+        roleId,
+        permissionGroupId: careerSettings.groups[0].id,
+        position: index,
+      })).map((career, index) => ({ ...career, position: index }));
+      await saveGuildTeamCareerSettings(params.guildId, { groups: careerSettings.groups, careers });
+    }
     return Response.json({ ok: true, rankRoleIds });
+  }
+
+  if (body.action === "career_settings_save") {
+    if (!access.isAdmin) return new Response("Nur Server-Admins dürfen Laufbahnen und Rechtegruppen bearbeiten.", { status: 403 });
+    if (!Array.isArray(body.groups) || !Array.isArray(body.careers) || body.groups.length > 50 || body.careers.length > 100) {
+      return new Response("Ungültige Laufbahn- oder Rechtegruppenliste.", { status: 400 });
+    }
+    const groups = [];
+    const groupIds = new Set();
+    for (const group of body.groups) {
+      if (!group || typeof group.id !== "string" || !/^[\w-]{1,64}$/.test(group.id) || groupIds.has(group.id) ||
+        typeof group.name !== "string" || !group.name.trim() || group.name.trim().length > 60 ||
+        !Array.isArray(group.permissions) || group.permissions.some((key) => !allTeamPermissionKeys.includes(key))) {
+        return new Response("Prüfe Namen und Rechte der Rechtegruppen.", { status: 400 });
+      }
+      groupIds.add(group.id);
+      groups.push({ id: group.id, name: group.name.trim(), permissions: [...new Set(group.permissions)] });
+    }
+    const careers = [];
+    const careerIds = new Set();
+    const careerRoleIds = new Set();
+    for (const [index, career] of body.careers.entries()) {
+      if (!career || typeof career.id !== "string" || !/^[\w-]{1,64}$/.test(career.id) || careerIds.has(career.id) ||
+        typeof career.name !== "string" || !career.name.trim() || career.name.trim().length > 60 ||
+        !isDiscordId(career.roleId) || careerRoleIds.has(career.roleId) ||
+        typeof career.permissionGroupId !== "string" || !groupIds.has(career.permissionGroupId)) {
+        return new Response("Jede Laufbahn braucht einen Namen, eine eindeutige Discord-Rolle und eine vorhandene Rechtegruppe.", { status: 400 });
+      }
+      careerIds.add(career.id);
+      careerRoleIds.add(career.roleId);
+      careers.push({ id: career.id, name: career.name.trim(), roleId: career.roleId, permissionGroupId: career.permissionGroupId, position: index });
+    }
+    const roles = await fetchBotRoles(params.guildId);
+    if (careers.some((career) => !roles.some((role) => role.id === career.roleId))) {
+      return new Response("Wähle nur Discord-Rollen aus, die zu diesem Server gehören.", { status: 400 });
+    }
+    await saveGuildTeamCareerSettings(params.guildId, { groups, careers });
+    await saveGuildTeamConfig(params.guildId, access.config.leadRoleIds, careers.map((career) => career.roleId));
+    return Response.json({ ok: true, groups, careers });
   }
 
   if (!access.isAdmin && !access.isLead && body.action !== "application_review") {
@@ -1004,6 +1266,9 @@ export async function POST({ request, params }) {
   }
 
   if (body.action === "assign_ticket") {
+    if (!access.isAdmin && !access.isLead) {
+      return new Response("Nur die Teamleitung darf Tickets zuweisen.", { status: 403 });
+    }
     if (!access.features.tickets) {
       return new Response("Die Ticket-Zuweisung ist derzeit deaktiviert.", { status: 409 });
     }

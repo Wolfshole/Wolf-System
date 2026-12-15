@@ -11,11 +11,14 @@ import {
 import {
   getBotGuilds,
   getGuildTeamConfig,
+  getGuildTeamCareerSettings,
+  getGuildTeamCustomLinks,
   getGuildTeamFeatures,
   getTeamProbations,
   getTeamPositions,
 } from "../../../lib/server/db.mjs";
 import { defaultTeamFeatures } from "../../../lib/team-features.mjs";
+import { allTeamPermissionKeys, permissionsForTeamRoles } from "../../../lib/team-careers.mjs";
 
 export const prerender = false;
 
@@ -29,9 +32,11 @@ if (section === "posteingang") return Astro.redirect(`/team-dashboard/${guildId}
 const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
 const botGuild = manageableGuild || (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
 if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
-const [teamConfig, member] = await Promise.all([
+const [teamConfig, member, careerSettings, savedCustomLinks] = await Promise.all([
   getGuildTeamConfig(guildId),
   fetchBotGuildMember(guildId, session.user.id),
+  getGuildTeamCareerSettings(guildId),
+  getGuildTeamCustomLinks(guildId),
 ]);
 const isAdmin = Boolean(manageableGuild && hasManageGuildPermission(manageableGuild));
 const isLead = Boolean(member?.roles.some((roleId) => teamConfig.leadRoleIds.includes(roleId)));
@@ -41,12 +46,16 @@ const isTeamMember = Boolean(member && (
   member.roles.some((roleId) => teamConfig.rankRoleIds.includes(roleId))
 ));
 if (!isTeamMember) return new Response("Du hast keinen Zugriff auf das Team-Dashboard.", { status: 403 });
-
+const permissions = isAdmin || isLead ? allTeamPermissionKeys : permissionsForTeamRoles(careerSettings, member.roles);
 const features = { ...defaultTeamFeatures, ...(await getGuildTeamFeatures(guildId)) };
+const customLinks = features.custom_links ? savedCustomLinks : [];
 if (!features.team_profile && !isAdmin) return new Response("Das Team-Dashboard ist derzeit deaktiviert.", { status: 403 });
-if (section === "probezeiten" && !features.probation) {
-  return new Response("Das Probezeit-Modul ist derzeit deaktiviert.", { status: 409 });
-}
+const featureForSection = { kummerkasten: "concerns", widersprueche: "appeals", dokumente: "documents", probezeiten: "probation" }[section];
+if (featureForSection && !features[featureForSection]) return new Response("Dieser Bereich ist für den Server derzeit deaktiviert.", { status: 409 });
+const sectionFeatureKeys = { kummerkasten: "concerns", widersprueche: "appeals", dokumente: "documents", probezeiten: "probation" };
+const availablePermissions = permissions.filter((permission) => !sectionFeatureKeys[permission] || features[sectionFeatureKeys[permission]]);
+const permissionSection = section === "dashboard" ? "start" : section;
+if (!availablePermissions.includes(permissionSection)) return new Response("Dieser Bereich ist für deine Laufbahn-Rechtegruppe nicht freigegeben.", { status: 403 });
 
 const guild = {
   id: manageableGuild?.id || botGuild.guild_id,
@@ -71,10 +80,12 @@ const pendingCount = probationRows.filter((row) =>
 const pageTitles = {
   dashboard: "Dashboard",
   meins: "Meins",
+  nachrichten: "Nachrichten",
   posteingang: "Kummerkasten",
   kalender: "Kalender",
   dokumente: "Dokumente",
   team: "Teamliste",
+  tickets: "Tickets",
   ausschreibungen: "Ausschreibungen",
   eingang: "Eingang",
   performance: "Performance",
@@ -99,6 +110,8 @@ const title = pageTitles[section] || "Team";
   activePage={section}
   title={title}
   pendingCount={pendingCount}
+  allowedSections={availablePermissions}
+  customLinks={customLinks}
 >
   {section === "probezeiten" ? (
     <main class="probation-page" data-probation-page data-api={`/api/dashboard/${guildId}/team`} data-can-manage={String(canLead)} data-user-id={session.user.id}>

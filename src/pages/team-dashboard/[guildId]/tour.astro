@@ -66,13 +66,20 @@ const guild = {
 
     {roleLoadError ? <p class="tour-error" role="alert">Discord-Rollen konnten nicht geladen werden: {roleLoadError}</p> : null}
 
-    <div class="tour-progress" aria-label="Einrichtungsschritte">
-      <div><span>1</span><strong>Teamzugriff</strong></div>
-      <i></i>
-      <div><span>2</span><strong>Bewerbungen</strong></div>
-    </div>
+    <section class="guided-checklist" data-guide-checklist>
+      <header><div><p class="tour-eyebrow">TEAM-DASHBOARD</p><h2>Einrichtung</h2></div><div class="checklist-progress"><strong data-checklist-count>0 von 6 erledigt</strong><span><i data-checklist-bar></i></span></div></header>
+      <div class="checklist-steps">
+        <div data-checklist-step="team"><span>✓</span><div><strong>Team anlegen</strong><small>Name und Teamrollen für den Zugriff festlegen.</small></div></div>
+        <div data-checklist-step="careers"><span>✓</span><div><strong>Laufbahnen festlegen</strong><small>Teamränge und ihre Reihenfolge bestimmen.</small></div></div>
+        <div data-checklist-step="features"><span>✓</span><div><strong>Funktionen wählen</strong><small>Nur die Module aktivieren, die ihr braucht.</small></div></div>
+        <div data-checklist-step="module"><span>✓</span><div><strong>Modul aktivieren</strong><small>Danach wird das Team-Dashboard für das Team freigeschaltet.</small></div></div>
+        <div data-checklist-step="applications"><span>✓</span><div><strong>Bewerbungsstelle erstellen</strong><small>Lege eine Stelle für neue Teammitglieder an.</small></div></div>
+        <div data-checklist-step="finish"><span>✓</span><div><strong>Einrichtung abschließen</strong><small>Öffne anschließend das Team-Dashboard.</small></div></div>
+      </div>
+      <button type="button" class="tour-guide-restart" data-guide-start>Geführte Tour starten</button>
+    </section>
 
-    <section class="tour-step" id="team-roles">
+    <section class="tour-step" id="team-roles" data-guide-target="team">
       <header class="step-heading">
         <span class="step-number">01</span>
         <div><h2>Teamrollen festlegen</h2><p>Bestimme, wer Einstellungen verwalten darf und welche Rollen zum Team gehören.</p></div>
@@ -84,6 +91,7 @@ const guild = {
         </select>
         <small>Server-Admins behalten immer Zugriff. Teamleitungen können Team-Anfragen verwalten.</small>
 
+        <div id="rank-setup-target" data-guide-target="careers">
         <label for="tour-rank-picker">Teamrang hinzufügen</label>
         <div class="rank-picker">
           <select id="tour-rank-picker" data-rank-picker disabled={Boolean(roleLoadError)}>
@@ -98,12 +106,30 @@ const guild = {
           data-rank-ids={JSON.stringify(config.rankRoleIds)}
           aria-label="Teamränge"
         ></ol>
+        </div>
         <p class="tour-status" data-role-status role="status" aria-live="polite"></p>
         <button type="submit" class="primary-button" disabled={Boolean(roleLoadError)}>Teamrollen speichern <span>→</span></button>
       </form>
     </section>
 
-    <section class="tour-step" id="applications">
+    <section class="tour-step" id="team-features" data-guide-target="features">
+      <header class="step-heading"><span class="step-number">03</span><div><h2>Funktionen wählen</h2><p>Aktiviere die Teamfunktionen, die ihr auf diesem Server nutzen möchtet.</p></div></header>
+      <div class="tour-feature-grid">
+        {[
+          ["ranks", "Up- und Downrank", "Teammitglieder über die Laufbahnen befördern oder zurückstufen."],
+          ["absences", "Abwesenheiten", "Abwesenheitsanträge im Team-Dashboard verwalten."],
+          ["activity", "Aktivitätsprotokoll", "Moderationsaktionen im Team-Dashboard anzeigen."],
+          ["tickets", "Ticket-Zuweisung", "Offene Tickets Teammitgliedern zuweisen."],
+          ["applications", "Bewerbungen", "Öffentliche Bewerbungen für Teamstellen annehmen."],
+          ["probation", "Probezeiten", "Probezeit für neue Teammitglieder verwalten."],
+        ].map(([key, label, description]) => (
+          <label class="tour-feature-option"><input type="checkbox" data-tour-feature={key} checked={Boolean(features[key])} /><span><strong>{label}</strong><small>{description}</small></span><i></i></label>
+        ))}
+      </div>
+      <p class="tour-status" data-feature-status role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="tour-step" id="applications" data-guide-target="applications">
       <header class="step-heading">
         <span class="step-number">02</span>
         <div><h2>Bewerbungs-System einrichten</h2><p>Erstelle eine offene Stelle, damit sich Mitglieder für dein Team bewerben können.</p></div>
@@ -138,7 +164,18 @@ const guild = {
         )) : <p>Noch keine Bewerbungsstellen angelegt.</p>}
       </div>
     </section>
+    <section class="tour-step tour-finalize" id="module-activation" data-guide-target="module">
+      <header class="step-heading"><span class="step-number">04</span><div><h2>Team-Dashboard aktivieren</h2><p>Schalte den Teamzugriff frei, sobald Teamrollen und Funktionen eingerichtet sind.</p></div></header>
+      <label class="module-toggle"><input type="checkbox" data-team-module checked={Boolean(features.team_profile)} /><span><strong>Team-Dashboard aktiv</strong><small>Admins und ausgewählte Teamrollen können den internen Bereich öffnen.</small></span><i></i></label>
+      <p class="tour-status" data-module-status role="status" aria-live="polite"></p>
+    </section>
   </main>
+  <div class="tour-guide-backdrop" data-guide-backdrop hidden></div>
+  <section class="tour-guide-popover" data-guide-popover role="dialog" aria-modal="true" aria-labelledby="guide-title" hidden>
+    <header><div><h2 id="guide-title" data-guide-title>Willkommen in der Teamverwaltung</h2></div><p data-guide-count>1 / 6</p></header>
+    <p data-guide-copy>Hier richtest du dein Team für das Team-Dashboard ein. Wir zeigen dir die wichtigsten Schritte.</p>
+    <footer><button type="button" class="guide-exit" data-guide-exit>Beenden</button><div><button type="button" class="guide-back" data-guide-back hidden>Zurück</button><button type="button" class="primary-button" data-guide-next>Weiter</button></div></footer>
+  </section>
 </TeamDashboardLayout>
 
 <script>
@@ -230,6 +267,7 @@ const guild = {
       rankIds = [...rankIds, roleId];
       rankPicker.value = "";
       renderRanks();
+      renderChecklist();
     });
 
     roleForm.addEventListener("submit", async (event) => {
@@ -245,6 +283,7 @@ const guild = {
           rankRoleIds: rankIds,
         });
         status.textContent = "Teamrollen wurden gespeichert.";
+        renderChecklist();
       } catch (error) {
         status.textContent = error instanceof Error ? error.message : "Teamrollen konnten nicht gespeichert werden.";
       } finally {
@@ -277,12 +316,119 @@ const guild = {
         positionList.querySelector("p")?.remove();
         positionList.prepend(item);
         positionForm.reset();
+        renderChecklist();
       } catch (error) {
         status.textContent = error instanceof Error ? error.message : "Bewerbungsstelle konnte nicht veröffentlicht werden.";
       } finally {
         button.disabled = false;
       }
     });
+
+    const guideBackdrop = tour.parentElement.querySelector("[data-guide-backdrop]");
+    const guidePopover = tour.parentElement.querySelector("[data-guide-popover]");
+    const guideSteps = [
+      { title: "Willkommen in der Teamverwaltung", copy: "Hier richtest du dein Team für das Team-Dashboard ein. In sechs kurzen Schritten zeigen wir dir die wichtigsten Einstellungen." },
+      { title: "Team anlegen", copy: "Wähle die Teamleitungen und füge die Rollen hinzu, deren Mitglieder zum Team gehören sollen.", target: "#team-roles" },
+      { title: "Laufbahnen festlegen", copy: "Verknüpfe Discord-Rollen mit Laufbahnen und Rechtegruppen. Dort kannst du auch die Reihenfolge für Beförderungen festlegen.", target: "#rank-setup-target" },
+      { title: "Funktionen wählen", copy: "Aktiviere nur die Funktionen, die dein Team auf diesem Server nutzen soll. Die Auswahl wird direkt gespeichert.", target: "#team-features" },
+      { title: "Bewerbungsstelle erstellen", copy: "Lege eine Stelle an, damit sich Servermitglieder über die öffentliche Bewerbungsseite bewerben können.", target: "#applications" },
+      { title: "Modul aktivieren", copy: "Schalte das Team-Dashboard frei. Danach können Admins und die ausgewählten Teamrollen den internen Bereich öffnen.", target: "#module-activation" },
+    ];
+    const guideKey = `wolf-team-tour:${location.pathname.split("/")[2]}`;
+    let guideIndex = Number(localStorage.getItem(`${guideKey}:step`) || 0);
+    const getGuideCompletion = () => ({
+      team: roleForm.elements.namedItem("leadRoleIds").selectedOptions.length > 0 || rankIds.length > 0,
+      careers: rankIds.length > 0,
+      features: Array.from(tour.querySelectorAll("[data-tour-feature]")).some((input) => input.checked),
+      module: tour.querySelector("[data-team-module]").checked,
+      applications: positionList?.querySelectorAll("article").length > 0,
+      finish: localStorage.getItem(`${guideKey}:done`) === "1",
+    });
+    const renderChecklist = () => {
+      const completion = getGuideCompletion();
+      let completed = 0;
+      for (const [key, done] of Object.entries(completion)) {
+        const row = tour.querySelector(`[data-checklist-step="${key}"]`);
+        row?.classList.toggle("done", done);
+        if (done) completed += 1;
+      }
+      tour.querySelector("[data-checklist-count]").textContent = `${completed} von 6 erledigt`;
+      tour.querySelector("[data-checklist-bar]").style.width = `${completed / 6 * 100}%`;
+    };
+    const closeGuide = (completed = false) => {
+      tour.querySelectorAll(".tour-target-active").forEach((target) => target.classList.remove("tour-target-active"));
+      guideBackdrop.hidden = true;
+      guidePopover.hidden = true;
+      document.body.classList.remove("guided-tour-open");
+      if (completed) {
+        localStorage.setItem(`${guideKey}:done`, "1");
+        localStorage.removeItem(`${guideKey}:step`);
+      }
+      renderChecklist();
+    };
+    const renderGuide = () => {
+      tour.querySelectorAll(".tour-target-active").forEach((target) => target.classList.remove("tour-target-active"));
+      if (guideIndex >= guideSteps.length) return closeGuide(true);
+      const step = guideSteps[guideIndex];
+      guidePopover.querySelector("[data-guide-title]").textContent = step.title;
+      guidePopover.querySelector("[data-guide-copy]").textContent = step.copy;
+      guidePopover.querySelector("[data-guide-count]").textContent = `${guideIndex + 1} / ${guideSteps.length}`;
+      guidePopover.querySelector("[data-guide-back]").hidden = guideIndex === 0;
+      guidePopover.querySelector("[data-guide-next]").textContent = guideIndex === guideSteps.length - 1 ? "Fertig" : "Weiter";
+      guidePopover.hidden = false;
+      guideBackdrop.hidden = false;
+      document.body.classList.add("guided-tour-open");
+      localStorage.setItem(`${guideKey}:step`, String(guideIndex));
+      const target = step.target && tour.querySelector(step.target);
+      if (target) {
+        target.classList.add("tour-target-active");
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    };
+    const startGuide = () => {
+      localStorage.removeItem(`${guideKey}:done`);
+      guideIndex = 0;
+      renderGuide();
+    };
+    tour.querySelector("[data-guide-start]").addEventListener("click", startGuide);
+    guidePopover.querySelector("[data-guide-exit]").addEventListener("click", () => closeGuide(false));
+    guidePopover.querySelector("[data-guide-back]").addEventListener("click", () => { guideIndex = Math.max(0, guideIndex - 1); renderGuide(); });
+    guidePopover.querySelector("[data-guide-next]").addEventListener("click", () => { guideIndex += 1; renderGuide(); });
+    guideBackdrop.addEventListener("click", () => {});
+
+    tour.querySelectorAll("[data-tour-feature]").forEach((input) => {
+      input.addEventListener("change", async () => {
+        const status = tour.querySelector("[data-feature-status]");
+        input.disabled = true;
+        status.textContent = "Wird gespeichert …";
+        localStorage.setItem(`${guideKey}:step`, String(guideIndex));
+        try {
+          await send({ action: "feature_toggle", featureKey: input.dataset.tourFeature, enabled: input.checked });
+          status.textContent = "Funktion gespeichert.";
+          location.reload();
+        } catch (error) {
+          input.checked = !input.checked;
+          status.textContent = error instanceof Error ? error.message : "Die Funktion konnte nicht gespeichert werden.";
+          input.disabled = false;
+        }
+      });
+    });
+    tour.querySelector("[data-team-module]").addEventListener("change", async (event) => {
+      const checkbox = event.currentTarget;
+      const status = tour.querySelector("[data-module-status]");
+      checkbox.disabled = true;
+      status.textContent = "Wird gespeichert …";
+      try {
+        await send({ action: "feature_toggle", featureKey: "team_profile", enabled: checkbox.checked });
+        status.textContent = "Team-Dashboard-Einstellung gespeichert.";
+        renderChecklist();
+      } catch (error) {
+        checkbox.checked = !checkbox.checked;
+        status.textContent = error instanceof Error ? error.message : "Das Modul konnte nicht gespeichert werden.";
+      } finally { checkbox.disabled = false; }
+    });
+    renderChecklist();
+    if (localStorage.getItem(`${guideKey}:done`) !== "1") renderGuide();
   }
 </script>
 
@@ -324,12 +470,47 @@ const guild = {
   .position-list { display: grid; gap: 7px; padding-top: 12px; border-top: 1px solid #ffffff12; }
   .position-list :global(article) { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border: 1px solid #ffffff12; border-radius: 7px; background: #111218; }
   .position-list :global(article strong) { font-size: 11px; }
+  .guided-checklist { display: grid; gap: 13px; padding: 18px; border: 1px solid #ffffff16; border-radius: 10px; background: #15161c; }
+  .guided-checklist > header { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+  .guided-checklist h2 { margin: 0; font-size: 20px; }
+  .checklist-progress { display: grid; min-width: 145px; gap: 7px; color: #a1a1aa; font-size: 11px; text-align: right; }
+  .checklist-progress > span { height: 4px; overflow: hidden; border-radius: 5px; background: #26272e; }
+  .checklist-progress i { display: block; width: 0; height: 100%; border-radius: inherit; background: #22c878; transition: width .2s ease; }
+  .checklist-steps { display: grid; }
+  .checklist-steps > div { display: flex; align-items: center; gap: 11px; min-height: 51px; border-top: 1px solid #ffffff13; color: #c5c6cf; }
+  .checklist-steps > div > span { display: grid; width: 27px; height: 27px; flex: 0 0 27px; place-items: center; border: 1px solid #373841; border-radius: 50%; color: transparent; background: #1d1e24; }
+  .checklist-steps > div.done > span { border-color: #1ca662; color: #e7fff0; background: #16834b; }
+  .checklist-steps > div > div { display: grid; gap: 3px; }
+  .checklist-steps strong { font-size: 12px; }
+  .checklist-steps small { color: #90929e; font-size: 10px; }
+  .tour-guide-restart { justify-self: start; padding: 7px 10px; border: 1px solid #403a64; border-radius: 6px; color: #aaa0ff; background: #201e2e; font: inherit; font-size: 10px; cursor: pointer; }
+  .tour-feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tour-feature-option, .module-toggle { display: flex; align-items: center; gap: 10px; padding: 11px; border: 1px solid #30313b; border-radius: 7px; background: #111218; cursor: pointer; }
+  .tour-feature-option > span, .module-toggle > span { display: grid; flex: 1; gap: 4px; }
+  .tour-feature-option strong, .module-toggle strong { color: #e5e3eb; font-size: 11px; }
+  .tour-feature-option small, .module-toggle small { color: #9698a5; font-size: 10px; line-height: 1.4; }
+  .tour-feature-option input, .module-toggle input { width: 16px; height: 16px; accent-color: #7062ed; }
+  .tour-feature-option:has(input:checked), .module-toggle:has(input:checked) { border-color: #514a89; background: #1c1b29; }
+  .tour-finalize { border-color: #554a89; }
+  .tour-guide-backdrop { position: fixed; z-index: 2000; inset: 0; background: #05060bcc; backdrop-filter: blur(2px); }
+  .tour-guide-popover { position: fixed; z-index: 2003; top: 50%; left: 50%; display: grid; width: min(360px, calc(100vw - 28px)); gap: 10px; padding: 16px; transform: translate(-50%, -50%); border: 1px solid #34353f; border-radius: 9px; color: #e9e8ef; background: #111217; box-shadow: 0 18px 55px #0009; }
+  .tour-guide-backdrop[hidden], .tour-guide-popover[hidden] { display: none !important; }
+  .tour-guide-popover > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .tour-guide-popover h2 { margin: 0; font-size: 14px; }
+  .tour-guide-popover header p { margin: 0; color: #9294a1; font-size: 10px; }
+  .tour-guide-popover > p { margin: 0; color: #9da0ab; font-size: 11px; line-height: 1.55; }
+  .tour-guide-popover > footer { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+  .tour-guide-popover footer > div { display: flex; gap: 7px; }
+  .tour-guide-popover footer button { min-height: 30px; padding: 0 10px; border: 0; border-radius: 6px; color: #c4c3cd; background: transparent; font: inherit; font-size: 10px; cursor: pointer; }
+  .tour-guide-popover footer .primary-button { color: #fff; background: #6356b9; }
+  :global(.tour-target-active) { position: relative; z-index: 2001; border-color: #7566e8 !important; box-shadow: 0 0 0 3px #7566e877, 0 0 35px #7566e844 !important; }
+  :global(body.guided-tour-open) { overflow: hidden; }
   :global(.position-status) { padding: 4px 7px; border-radius: 5px; color: #91d6aa; background: #1d3024; font-size: 10px; }
   :global(.position-status.closed) { color: #b6b4c0; background: #292a31; }
   @media (max-width: 600px) {
     .tour-heading { flex-direction: column; }
-    .tour-progress { align-items: flex-start; flex-direction: column; }
-    .tour-progress > i { width: 1px; height: 12px; flex: 0 0 12px; margin-left: 12px; }
     .rank-picker { align-items: stretch; flex-direction: column; }
+    .tour-feature-grid { grid-template-columns: 1fr; }
+    .guided-checklist > header { align-items: flex-start; flex-direction: column; }
   }
 </style>

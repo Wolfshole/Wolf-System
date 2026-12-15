@@ -292,6 +292,46 @@ export async function setBotGuildMemberRank(guildId, userId, rankRoleIds, select
   return setBotGuildMemberRoles(guildId, userId, retainedRoles);
 }
 
+export async function kickBotGuildMember(guildId, userId, reason = "") {
+  const token = process.env.TOKEN;
+  if (!token) throw new Error("TOKEN fehlt in der .env.");
+  const url = new URL(`https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(userId)}`);
+  const response = await fetch(url, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bot ${token}`,
+      "X-Audit-Log-Reason": encodeURIComponent(reason.slice(0, 400) || "Vom Team-Dashboard entfernt"),
+    },
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error(`Discord hat das Entfernen des Mitglieds abgelehnt (HTTP ${response.status}).`);
+  return true;
+}
+
+export async function applyBotGuildTimeout(guildId, userId, durationMs, reason = "") {
+  const token = process.env.TOKEN;
+  if (!token) throw new Error("TOKEN fehlt in der .env.");
+  const response = await fetch(`https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json", "X-Audit-Log-Reason": encodeURIComponent(reason.slice(0, 400)) },
+    body: JSON.stringify({ communication_disabled_until: new Date(Date.now() + durationMs).toISOString() }),
+  });
+  if (!response.ok) throw new Error(`Discord hat das Timeout abgelehnt (HTTP ${response.status}).`);
+  return true;
+}
+
+export async function banBotGuildMember(guildId, userId, reason = "") {
+  const token = process.env.TOKEN;
+  if (!token) throw new Error("TOKEN fehlt in der .env.");
+  const response = await fetch(`https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/bans/${encodeURIComponent(userId)}`, {
+    method: "PUT",
+    headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json", "X-Audit-Log-Reason": encodeURIComponent(reason.slice(0, 400)) },
+    body: JSON.stringify({ delete_message_seconds: 0 }),
+  });
+  if (!response.ok) throw new Error(`Discord hat den Bann abgelehnt (HTTP ${response.status}).`);
+  return true;
+}
+
 export async function setBotGuildMemberRoles(guildId, userId, roleIds) {
   const token = process.env.TOKEN;
   if (!token) throw new Error("TOKEN fehlt in der .env.");
@@ -336,8 +376,10 @@ export async function fetchBotGuildMembers(guildId) {
     members.push(...page.map((member) => ({
       userId: member.user.id,
       username: member.user.global_name || member.user.username,
+      nickname: member.nick || member.user.username,
       avatar: member.user.avatar || null,
       roles: member.roles,
+      joinedAt: member.joined_at || null,
     })));
     if (page.length < 1000) return members;
     after = page[page.length - 1].user.id;
@@ -359,6 +401,6 @@ export async function fetchBotRoles(guildId) {
   const roles = await response.json();
   return roles
     .filter((role) => role.id !== guildId && !role.managed)
-    .map(({ id, name, position }) => ({ id, name, position }))
+    .map(({ id, name, position, permissions }) => ({ id, name, position, permissions }))
     .sort((left, right) => right.position - left.position);
 }

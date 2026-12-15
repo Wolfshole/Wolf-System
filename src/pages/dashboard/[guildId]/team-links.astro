@@ -1,0 +1,109 @@
+---
+import DashboardLayout from "../../../components/DashboardLayout.astro";
+import { hasManageGuildPermission, readDashboardSession } from "../../../lib/server/auth.mjs";
+import { getBotGuilds, getGuildTeamCustomLinks, getUserPreferences } from "../../../lib/server/db.mjs";
+
+export const prerender = false;
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId } = Astro.params;
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+if (!/^\d{17,20}$/.test(guildId || "") || !manageableGuild || !hasManageGuildPermission(manageableGuild)) {
+  return new Response("Nur Server-Admins dürfen Team-Links bearbeiten.", { status: 403 });
+}
+const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const [links, preferences] = await Promise.all([
+  getGuildTeamCustomLinks(guildId),
+  getUserPreferences(session.user.id),
+]);
+const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: botGuild.icon || manageableGuild.icon };
+---
+
+<DashboardLayout user={session.user} preferences={preferences} title={`Eigene Links · ${guild.name}`}>
+  <main class="links-setup" data-links-setup data-api={`/api/dashboard/${guildId}/team`} data-links={JSON.stringify(links)}>
+    <a class="links-back" href={`/dashboard/${guildId}/teamverwaltung`}>← Zur Teamverwaltung</a>
+    <header><span>TEAM-DASHBOARD</span><h1>Eigene Links</h1><p>Füge hilfreiche Seiten zur Seitenleiste des Team-Dashboards hinzu. Die Links sind für Teammitglieder sichtbar.</p></header>
+    <section class="links-card">
+      <div class="links-card-heading"><div><h2>Seitenleisten-Links</h2><p>Externe HTTPS-Adressen oder interne Pfade, zum Beispiel <code>/team-dashboard/{guildId}/team</code>.</p></div><button type="button" data-add-link>＋ Link hinzufügen</button></div>
+      <div class="links-list" data-links-list></div>
+      <div class="links-empty" data-links-empty hidden>Noch keine eigenen Links angelegt.</div>
+      <footer><p data-links-status role="status" aria-live="polite"></p><button type="button" data-save-links>Änderungen speichern</button></footer>
+    </section>
+  </main>
+</DashboardLayout>
+
+<script>
+  const root = document.querySelector("[data-links-setup]");
+  if (root) {
+    const list = root.querySelector("[data-links-list]");
+    const status = root.querySelector("[data-links-status]");
+    let links = JSON.parse(root.dataset.links || "[]");
+    const makeId = () => crypto.randomUUID();
+    const render = () => {
+      list.replaceChildren();
+      root.querySelector("[data-links-empty]").hidden = links.length > 0;
+      links.forEach((link, index) => {
+        const row = document.createElement("article"); row.className = "link-row";
+        const fields = document.createElement("div"); fields.className = "link-fields";
+        const name = document.createElement("label"); name.textContent = "Name";
+        const nameInput = document.createElement("input"); nameInput.maxLength = 40; nameInput.value = link.label; nameInput.placeholder = "z. B. Team-Regeln";
+        nameInput.addEventListener("input", () => { link.label = nameInput.value; }); name.append(nameInput);
+        const address = document.createElement("label"); address.textContent = "Adresse";
+        const urlInput = document.createElement("input"); urlInput.maxLength = 500; urlInput.value = link.url; urlInput.placeholder = "https://… oder /team-dashboard/…";
+        urlInput.addEventListener("input", () => { link.url = urlInput.value; }); address.append(urlInput);
+        fields.append(name, address);
+        const controls = document.createElement("div"); controls.className = "link-controls";
+        for (const [label, delta] of [["↑", -1], ["↓", 1]]) {
+          const move = document.createElement("button"); move.type = "button"; move.textContent = label; move.disabled = index + delta < 0 || index + delta >= links.length; move.setAttribute("aria-label", delta < 0 ? "Link nach oben verschieben" : "Link nach unten verschieben");
+          move.addEventListener("click", () => { const [entry] = links.splice(index, 1); links.splice(index + delta, 0, entry); render(); }); controls.append(move);
+        }
+        const remove = document.createElement("button"); remove.type = "button"; remove.className = "link-remove"; remove.textContent = "Entfernen"; remove.addEventListener("click", () => { links.splice(index, 1); render(); }); controls.append(remove);
+        row.append(fields, controls); list.append(row);
+      });
+    };
+    root.querySelector("[data-add-link]").addEventListener("click", () => {
+      if (links.length >= 30) { status.textContent = "Du kannst bis zu 30 Links hinzufügen."; return; }
+      links.push({ id: makeId(), label: "", url: "" }); status.textContent = ""; render(); list.lastElementChild?.querySelector("input")?.focus();
+    });
+    root.querySelector("[data-save-links]").addEventListener("click", async (event) => {
+      const button = event.currentTarget; button.disabled = true; status.textContent = "Wird gespeichert …";
+      try {
+        const response = await fetch(root.dataset.api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "custom_links_save", links }) });
+        if (!response.ok) throw new Error(await response.text() || "Die Links konnten nicht gespeichert werden.");
+        const result = await response.json(); links = result.customLinks; status.textContent = "Links gespeichert. Sie erscheinen jetzt in der Team-Seitenleiste."; render();
+      } catch (error) { status.textContent = error instanceof Error ? error.message : "Speichern fehlgeschlagen."; }
+      finally { button.disabled = false; }
+    });
+    render();
+  }
+</script>
+
+<style is:global>
+  .links-setup { max-width: 1000px; margin: 0 auto; color: #e8e7ed; }
+  .links-back { display: inline-block; margin-bottom: 20px; color: #a7a5b1; font-size: 13px; }
+  .links-setup > header { margin-bottom: 22px; }
+  .links-setup > header > span { color: #a99aff; font-size: 10px; font-weight: 750; letter-spacing: .12em; }
+  .links-setup h1 { margin: 6px 0; font-size: 30px; }
+  .links-setup > header p, .links-card-heading p { margin: 0; color: #9698a5; font-size: 13px; line-height: 1.5; }
+  .links-card { overflow: hidden; border: 1px solid #30313a; border-radius: 10px; background: #15161b; }
+  .links-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; border-bottom: 1px solid #30313a; }
+  .links-card-heading h2 { margin: 0 0 5px; font-size: 17px; }
+  .links-card-heading code { color: #b7adff; }
+  .links-card-heading button, .links-card footer button { min-height: 38px; padding: 0 13px; border: 1px solid #695bd0; border-radius: 7px; color: #fff; background: #6558c6; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+  .links-list { display: grid; gap: 10px; padding: 16px 18px; }
+  .link-row { display: flex; align-items: flex-end; gap: 12px; padding: 12px; border: 1px solid #30313a; border-radius: 8px; background: #111217; }
+  .link-fields { display: grid; flex: 1; grid-template-columns: minmax(140px, .7fr) minmax(220px, 1.5fr); gap: 12px; }
+  .link-fields label { display: grid; gap: 6px; color: #b7b6c0; font-size: 11px; font-weight: 650; }
+  .link-fields input { min-width: 0; min-height: 38px; padding: 8px 10px; border: 1px solid #393a45; border-radius: 7px; color: #eee; background: #15161b; font: inherit; font-size: 12px; }
+  .link-fields input:focus { border-color: #7868ed; outline: 2px solid #7868ed44; }
+  .link-controls { display: flex; gap: 5px; }
+  .link-controls button { min-height: 35px; padding: 0 9px; border: 1px solid #383943; border-radius: 6px; color: #c6c4d2; background: #1b1c22; font: inherit; font-size: 12px; cursor: pointer; }
+  .link-controls button:disabled { opacity: .4; cursor: not-allowed; }
+  .link-controls .link-remove { border-color: #623545; color: #ff9aab; }
+  .links-empty { padding: 24px; color: #9294a1; font-size: 13px; text-align: center; }
+  .links-card footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-top: 1px solid #30313a; }
+  .links-card footer p { margin: 0; color: #a4d5b1; font-size: 12px; }
+  .links-card footer button:disabled { opacity: .6; cursor: wait; }
+  @media (max-width: 700px) { .links-card-heading { align-items: flex-start; flex-direction: column; } .link-row { align-items: stretch; flex-direction: column; } .link-fields { grid-template-columns: 1fr; } .link-controls { justify-content: flex-end; } .links-card footer { align-items: stretch; flex-direction: column; } }
+</style>

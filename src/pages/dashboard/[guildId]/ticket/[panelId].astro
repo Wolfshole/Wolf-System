@@ -13,8 +13,12 @@ if (!guild) return Astro.redirect("/dashboard");
 const panelRow = (await getGuildTicketPanels(guildId)).find((item) => item.panel_id === panelId);
 if (!panelRow) return new Response("Ticket-Panel nicht gefunden.", { status: 404 });
 const panelSettings = (() => { try { return JSON.parse(panelRow.settings_json || "{}"); } catch { return {}; } })();
+const notificationCountRequest = getUnreadNotificationCount(session.user.id).catch((error) => {
+  console.error("[Dashboard] Benachrichtigungszahl konnte nicht geladen werden:", error);
+  return 0;
+});
 const [preferences, notificationCount, guildSettings, ratingSettings, botIsInGuild] = await Promise.all([
-  getUserPreferences(session.user.id), getUnreadNotificationCount(session.user.id), getGuildSettings(guildId),
+  getUserPreferences(session.user.id), notificationCountRequest, getGuildSettings(guildId),
   getGuildTicketRatingSettings(guildId), hasBotJoinedGuild(guildId),
 ]);
 const [channels, roles] = botIsInGuild ? await Promise.all([fetchBotGuildChannels(guildId), fetchBotRoles(guildId)]) : [[], []];

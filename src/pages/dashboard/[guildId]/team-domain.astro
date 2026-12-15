@@ -1,0 +1,88 @@
+---
+import DashboardLayout from "../../../components/DashboardLayout.astro";
+import { hasManageGuildPermission, readDashboardSession } from "../../../lib/server/auth.mjs";
+import { getBotGuilds, getGuildTeamDomains, getUserPreferences } from "../../../lib/server/db.mjs";
+
+export const prerender = false;
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId } = Astro.params;
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+if (!/^\d{17,20}$/.test(guildId || "") || !manageableGuild || !hasManageGuildPermission(manageableGuild)) {
+  return new Response("Nur Server-Admins dürfen eigene Domains einrichten.", { status: 403 });
+}
+const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const [domains, preferences] = await Promise.all([
+  getGuildTeamDomains(guildId),
+  getUserPreferences(session.user.id),
+]);
+const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: botGuild.icon || manageableGuild.icon };
+const currentHost = Astro.url.hostname;
+---
+
+<DashboardLayout user={session.user} preferences={preferences} title={`Eigene Domain · ${guild.name}`}>
+  <main class="domain-setup" data-domain-setup data-api={`/api/dashboard/${guildId}/team`}>
+    <a class="domain-back" href={`/dashboard/${guildId}/teamverwaltung`}>← Zur Teamverwaltung</a>
+    <header class="domain-heading"><div><span>TEAM-DASHBOARD</span><h1>Eigene Domain</h1><p>Richte getrennte Adressen für das Team-Dashboard und das Bewerbungsportal ein.</p></div></header>
+    <form data-domains-form>
+      <label>Team-Dashboard-Domain<input name="dashboardHost" value={domains.dashboardHost} placeholder="team.deinedomain.de" autocomplete="url" /><small>Beispiel: team.deinedomain.de</small></label>
+      <label>Bewerbungsportal-Domain<input name="applicationsHost" value={domains.applicationsHost} placeholder="bewerbung.deinedomain.de" autocomplete="url" /><small>Beispiel: bewerbung.deinedomain.de</small></label>
+      <p class="domain-note">Trage nur den Hostnamen ein, ohne <code>https://</code> oder Pfad. Speichern merkt die gewünschten Domains vor. Danach müssen sie bei Netlify zur Website hinzugefügt und beim Domain-Anbieter per DNS auf die Website zeigen.</p>
+      <p class="domain-host">Aktuelle Website-Adresse: <code>{currentHost}</code></p>
+      <p class="domain-status" data-domain-status role="status" aria-live="polite"></p>
+      <footer><a href={`/dashboard/${guildId}/teamverwaltung`}>Abbrechen</a><button type="submit">Domains speichern</button></footer>
+    </form>
+  </main>
+</DashboardLayout>
+
+<script>
+  const root = document.querySelector("[data-domain-setup]");
+  const form = root?.querySelector("[data-domains-form]");
+  form?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    const status = root.querySelector("[data-domain-status]");
+    button.disabled = true;
+    status.textContent = "Domains werden gespeichert …";
+    try {
+      const response = await fetch(root.dataset.api, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "custom_domain_save",
+          dashboardHost: form.elements.namedItem("dashboardHost").value,
+          applicationsHost: form.elements.namedItem("applicationsHost").value,
+        }),
+      });
+      if (!response.ok) throw new Error(await response.text() || "Die Domains konnten nicht gespeichert werden.");
+      status.textContent = "Domains vorgemerkt. Netlify- und DNS-Zuordnung muss noch eingerichtet werden.";
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : "Speichern fehlgeschlagen.";
+    } finally { button.disabled = false; }
+  });
+</script>
+
+<style is:global>
+  .domain-setup { max-width: 900px; margin: 0 auto; color: #e8e7ed; }
+  .domain-back { display: inline-block; margin-bottom: 20px; color: #a7a5b1; font-size: 13px; }
+  .domain-setup > header { margin-bottom: 22px; }
+  .domain-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  .domain-setup > header > span { color: #a99aff; font-size: 10px; font-weight: 750; letter-spacing: .12em; }
+  .domain-setup h1 { margin: 6px 0; font-size: 30px; }
+  .domain-setup > header p { margin: 0; color: #9698a5; }
+  .domain-setup form { display: grid; gap: 18px; padding: 22px; border: 1px solid #30313a; border-radius: 10px; background: #15161b; }
+  .domain-setup label { display: grid; gap: 7px; color: #e3e2e8; font-size: 13px; font-weight: 650; }
+  .domain-setup input { min-height: 42px; padding: 9px 12px; border: 1px solid #393a45; border-radius: 7px; color: #eee; background: #101116; font: inherit; }
+  .domain-setup input:focus { border-color: #7868ed; outline: 2px solid #7868ed44; }
+  .domain-setup label small, .domain-host { color: #9294a1; font-size: 11px; font-weight: 400; }
+  .domain-note { margin: 0; padding: 13px; border: 1px solid #524b83; border-radius: 7px; color: #b4b1c8; background: #201f2b; font-size: 12px; line-height: 1.6; }
+  .domain-setup code { color: #b7adff; }
+  .domain-host { margin: 0; }
+  .domain-status { min-height: 18px; margin: 0; color: #a4d5b1; font-size: 12px; }
+  .domain-setup footer { display: flex; justify-content: flex-end; gap: 9px; padding-top: 14px; border-top: 1px solid #30313a; }
+  .domain-setup footer a, .domain-setup footer button { display: inline-flex; min-height: 36px; align-items: center; padding: 0 13px; border: 1px solid #3b3c46; border-radius: 7px; color: #dad9e0; background: #1b1c22; font: inherit; font-size: 12px; cursor: pointer; }
+  .domain-setup footer button { border-color: #695bd0; color: white; background: #6558c6; }
+  .domain-setup footer button:disabled { opacity: .6; cursor: wait; }
+  @media (max-width: 600px) { .domain-heading { align-items: flex-start; flex-direction: column; } }
+</style>

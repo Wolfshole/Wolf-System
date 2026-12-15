@@ -5,6 +5,7 @@ const {
   activePage = "start",
   title = "Team-Dashboard",
   pendingCount = 0,
+  allowedSections = null,
 } = Astro.props;
 
 const userAvatar = user.avatar
@@ -14,9 +15,14 @@ const guildIcon = guild.icon
   ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=64`
   : null;
 const path = `/team-dashboard/${guild.id}`;
+const allowedSectionSet = Array.isArray(allowedSections) ? new Set(allowedSections) : null;
+const permissionForSection = (section) => section === "dashboard" ? "start" : section;
+const canSee = (section) => !allowedSectionSet || allowedSectionSet.has(permissionForSection(section));
+const homeHref = canSee("start") ? path : `${path}/${["meins", "nachrichten", "team", "nutzerliste", "tickets"].find(canSee) || "meins"}`;
 const mainNav = [
   { id: "start", label: "Start", icon: "⌂", href: path },
   { id: "meins", label: "Meins", icon: "♙", href: `${path}/meins` },
+  { id: "nachrichten", label: "Nachrichten", icon: "✉", href: `${path}/nachrichten` },
   { id: "kummerkasten", label: "Kummerkasten", icon: "▣", href: `${path}/kummerkasten` },
   { id: "kalender", label: "Kalender", icon: "▦", href: `${path}/kalender` },
   { id: "dokumente", label: "Dokumente", icon: "▱", href: `${path}/dokumente` },
@@ -39,6 +45,7 @@ const navGroups = [
     icon: "♧",
     items: [
       { id: "team", label: "Teamliste", icon: "♧" },
+      { id: "tickets", label: "Tickets", icon: "▣" },
       { id: "probezeiten", label: "Probezeiten", icon: "◷" },
       { id: "abwesenheiten", label: "Abwesenheiten", icon: "◷" },
       { id: "verwarnungen", label: "Verwarnungen", icon: "⚑" },
@@ -60,7 +67,8 @@ const navGroups = [
     items: [{ id: "performance", label: "Übersicht", icon: "▥" }],
   },
 ];
-const breadcrumbGroup = navGroups.find((group) => group.items.some((item) => item.id === activePage))?.label;
+const visibleNavGroups = navGroups.map((group) => ({ ...group, items: group.items.filter((item) => canSee(item.id)) })).filter((group) => group.items.length);
+const breadcrumbGroup = visibleNavGroups.find((group) => group.items.some((item) => item.id === activePage))?.label;
 ---
 
 <!doctype html>
@@ -75,7 +83,7 @@ const breadcrumbGroup = navGroups.find((group) => group.items.some((item) => ite
   <body>
     <div class="teams-shell">
       <aside class="teams-sidebar">
-        <a class="teams-brand" href={path}><img class="teams-brand-icon" src="/wolf-icon.png" alt="" /><strong>Teams</strong></a>
+        <a class="teams-brand" href={homeHref}><img class="teams-brand-icon" src="/wolf-icon.png" alt="" /><strong>Teams</strong></a>
         <nav class="teams-navigation" aria-label="Team-Dashboard">
           <a class:list={["nav-item", { active: activePage === "dashboard" }]} href={`${path}/dashboard`}><span>⠿</span><span class="nav-label">Dashboard</span></a>
           <a class="server-select" href={`/dashboard/${guild.id}/teamverwaltung`}>
@@ -83,12 +91,12 @@ const breadcrumbGroup = navGroups.find((group) => group.items.some((item) => ite
             <strong title={`${guild.name} Team`}>{guild.name} Team</strong><span class="chevron" aria-hidden="true">⌄</span>
           </a>
           <div class="nav-divider"></div>
-          {mainNav.map((item) => (
+          {mainNav.filter((item) => canSee(item.id)).map((item) => (
             <a class:list={["nav-item", { active: activePage === item.id }]} href={item.href} aria-current={activePage === item.id ? "page" : undefined}>
               <span>{item.icon}</span><span class="nav-label">{item.label}</span>
             </a>
           ))}
-          {navGroups.map((group) => {
+          {visibleNavGroups.map((group) => {
             const isOpen = group.items.some((item) => item.id === activePage);
             return (
               <details class="nav-group" open={isOpen}>
