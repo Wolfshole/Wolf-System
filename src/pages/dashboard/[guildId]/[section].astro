@@ -39,16 +39,18 @@ const teamIsAdmin = Boolean(manageableGuild);
 let teamIsLead = false;
 let isTeamOnly = false;
 let guild = manageableGuild;
+let teamConfig = { leadRoleIds: [], rankRoleIds: [] };
 if (section === "teamverwaltung") {
-  const [teamConfig, member] = await Promise.all([
+  const [config, member] = await Promise.all([
     getGuildTeamConfig(guildId),
     fetchBotGuildMember(guildId, session.user.id),
   ]);
-  teamIsLead = Boolean(member?.roles.some((roleId) => teamConfig.leadRoleIds.includes(roleId)));
+  teamConfig = config;
+  teamIsLead = Boolean(member?.roles.some((roleId) => config.leadRoleIds.includes(roleId)));
   const isTeamMember = Boolean(member && (
     teamIsAdmin ||
     teamIsLead ||
-    member.roles.some((roleId) => teamConfig.rankRoleIds.includes(roleId))
+    member.roles.some((roleId) => config.rankRoleIds.includes(roleId))
   ));
   if (!isTeamMember) return Astro.redirect("/dashboard");
   if (!guild) {
@@ -76,6 +78,57 @@ const ticketsEnabled = settings.modules.tickets !== false;
 const teamFeatures = {
   ...defaultTeamFeatures,
   ...(section === "teamverwaltung" ? await getGuildTeamFeatures(guildId) : {}),
+};
+const teamSetupSteps = section === "teamverwaltung"
+  ? [
+      {
+        key: "team",
+        title: "Team anlegen",
+        description: "Name und Teamrolle: Wer die Rolle hat, gehört zum Team.",
+        href: `/dashboard/${guildId}/team`,
+        done: teamConfig.leadRoleIds.length > 0,
+      },
+      {
+        key: "careers",
+        title: "Laufbahnen festlegen",
+        description: "Laufbahnen bestimmen Ränge und Reihenfolge sowie Rechtegruppen.",
+        href: `/dashboard/${guildId}/laufbahnen`,
+        done: teamConfig.rankRoleIds.length > 0,
+      },
+      {
+        key: "features",
+        title: "Funktionen wählen",
+        description: "Schalte ein, was dein Team nutzen soll, zum Beispiel Abwesenheiten.",
+        scroll: "[data-team-feature-group]",
+        done: Object.entries(teamFeatures).some(([key, value]) => key !== "team_profile" && Boolean(value)),
+      },
+      {
+        key: "module",
+        title: "Modul aktivieren",
+        description: "Erst danach kann dein Team das Team-Dashboard nutzen.",
+        scroll: "[data-team-module-banner]",
+        done: Boolean(teamFeatures.team_profile),
+      },
+    ]
+  : [];
+const teamSetupDone = teamSetupSteps.filter((step) => step.done).length;
+const teamFeatureConfigSections = {
+  team_profile: "team",
+  careers: "laufbahnen",
+  ranks: "ranks",
+  calendar: "kalender",
+  custom_domain: "team-domain",
+  custom_links: "team-links",
+  absences: "einrichten/absences",
+  activity: "einrichten/activity",
+  tickets: "einrichten/tickets",
+  discord_roster: "einrichten/discord_roster",
+  team_warnings: "einrichten/team_warnings",
+  concerns: "einrichten/concerns",
+  appeals: "einrichten/appeals",
+  documents: "einrichten/documents",
+  applications: "einrichten/applications",
+  probation: "einrichten/probation",
 };
 const moduleKeys = {
   willkommen: "welcome",
@@ -291,15 +344,32 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
           <div><strong data-team-module-title>Team-Modul aktiviert</strong><p data-team-module-description>Das Team-Dashboard ist für berechtigte Teammitglieder verfügbar.</p></div>
           <button type="button" data-team-module-toggle>Deaktivieren</button>
         </div>
-        <div class="team-setup-bar">
-          <strong>Einrichtung</strong>
-          <span>Module und Teamzugriff einrichten</span>
-          <a class="team-tour-link" href={`/dashboard/${guildId}/laufbahnen`}>♧ Laufbahnen &amp; Rechte verwalten →</a>
-          <a class="team-tour-link" href={`/team-dashboard/${guildId}/tour`}>⚙ Einrichtungstour starten →</a>
-        </div>
+        <section class="team-setup" data-team-setup>
+          <header class="team-setup-header">
+            <button type="button" class="team-setup-heading" data-setup-toggle aria-expanded="true">Einrichtung</button>
+            <span class="team-setup-count" data-setup-count>{teamSetupDone} von {teamSetupSteps.length} erledigt</span>
+            <button type="button" class="team-setup-action" data-guide-start>⚙ Mit Assistent einrichten</button>
+            <button type="button" class="team-setup-action" data-guide-start>◎ Tour</button>
+            <button type="button" class="team-setup-caret" data-setup-toggle aria-label="Einrichtung ein- oder ausklappen">⌃</button>
+          </header>
+          <div class="team-setup-body" data-setup-body>
+            <div class="team-setup-track"><i data-setup-bar style={`width: ${teamSetupSteps.length ? Math.round(teamSetupDone / teamSetupSteps.length * 100) : 0}%`}></i></div>
+            <div class="team-setup-steps">
+              {teamSetupSteps.map((step) => (
+                <div class:list={["team-setup-step", { done: step.done }]} data-checklist-step={step.key}>
+                  <span class="team-setup-check">✓</span>
+                  <div class="team-setup-text"><strong>{step.title}</strong><small>{step.description}</small></div>
+                  {step.href
+                    ? <a class="team-setup-edit" href={step.href}>Bearbeiten</a>
+                    : <button type="button" class="team-setup-edit" data-setup-scroll={step.scroll}>Bearbeiten</button>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
 
         {teamFeatureGroups.map((group) => (
-          <section class="team-feature-group">
+          <section class="team-feature-group" data-team-feature-group>
             <header><h2>{group.title}</h2><p>{group.description}</p></header>
             <div class="team-feature-grid">
               {group.features.map((feature) => (
@@ -313,7 +383,7 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
                   </div>
                   <p>{feature.description}</p>
                   <div class="team-feature-actions">
-                    {feature.configurable ? <a href={feature.key === "team_profile" ? `/dashboard/${guildId}/team` : feature.key === "careers" ? `/dashboard/${guildId}/laufbahnen` : feature.key === "custom_domain" ? `/dashboard/${guildId}/team-domain` : feature.key === "custom_links" ? `/dashboard/${guildId}/team-links` : `/team-dashboard/${guildId}/tour`}>⚙ Einrichten</a> : null}
+                    {feature.configurable && teamFeatureConfigSections[feature.key] ? <a href={`/dashboard/${guildId}/${teamFeatureConfigSections[feature.key]}`}>⚙ Einrichten</a> : null}
                     {feature.phase === "active" && feature.key !== "custom_domain" && feature.key !== "custom_links" ? <a href={`/team-dashboard/${guildId}${feature.dashboardSection ? `/${feature.dashboardSection}` : ""}`} target="_blank" rel="noreferrer">↗ Im Team-Dashboard öffnen</a> : null}
                   </div>
                 </article>
@@ -322,6 +392,12 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
           </section>
         ))}
 
+        <div class="team-guide-backdrop" data-guide-backdrop hidden></div>
+        <section class="team-guide-popover" data-guide-popover role="dialog" aria-modal="true" aria-labelledby="team-guide-title" hidden>
+          <header><div><h2 id="team-guide-title" data-guide-title>Willkommen in der Teamverwaltung</h2></div><p data-guide-count>1 / 6</p></header>
+          <p data-guide-copy>Hier richtest du dein Team für das Team-Dashboard ein. In einer Minute zeigen wir dir, wo was ist.</p>
+          <footer><button type="button" class="team-guide-exit" data-guide-exit>Beenden</button><div><button type="button" class="team-guide-back" data-guide-back hidden>Zurück</button><button type="button" class="team-guide-next" data-guide-next>Weiter</button></div></footer>
+        </section>
       </section>
     ) : section === "willkommen" ? (
       <div class="settings-grid">
@@ -380,7 +456,7 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
             data-incomplete={t("autoSaveIncomplete")}
             role="status"
             aria-live="polite"
-          >{t("autoSaveReady")}</p>
+          ></p>
           <div class="form-actions"><span>{t("changesOnlyThisServer")}</span><button class="primary-button" type="submit">{t("save")} <span>→</span></button></div>
         </form>
 
@@ -425,7 +501,7 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
             data-incomplete={t("autoSaveIncomplete")}
             role="status"
             aria-live="polite"
-          >{t("autoSaveReady")}</p>
+          ></p>
           <div class="form-actions"><span>{t("changesOnlyThisServer")}</span><button class="primary-button" type="submit">{t("save")} <span>→</span></button></div>
         </form>
 
@@ -525,7 +601,7 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
               emptyMessage={t("ticketNoOptionsAvailable")}
               required
             />
-            <p class="autosave-status" data-ticket-editor-status data-ready={t("autoSaveReady")} data-saving={t("autoSaveSaving")} data-saved={t("autoSaveSaved")} data-failed={t("autoSaveFailed")} data-incomplete={t("autoSaveIncomplete")} role="status" aria-live="polite">{t("autoSaveReady")}</p>
+            <p class="autosave-status" data-ticket-editor-status data-ready={t("autoSaveReady")} data-saving={t("autoSaveSaving")} data-saved={t("autoSaveSaved")} data-failed={t("autoSaveFailed")} data-incomplete={t("autoSaveIncomplete")} role="status" aria-live="polite"></p>
             <footer class="ticket-create-footer">
               <button type="button" class="ticket-create-submit" data-create-ticket-panel>
                 <span class="ticket-create-plus" aria-hidden="true">+</span> {t("add")}
@@ -633,7 +709,7 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
               data-incomplete={t("autoSaveIncomplete")}
               role="status"
               aria-live="polite"
-            >{t("autoSaveReady")}</p>
+            ></p>
             <div class="form-actions"><span>{t("changesOnlyThisServer")}</span></div>
           </form>
         ) : null}
@@ -733,7 +809,7 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
             data-incomplete={t("autoSaveIncomplete")}
             role="status"
             aria-live="polite"
-          >{t("autoSaveReady")}</p>
+          ></p>
           <div class="form-actions"><span>{t("changesOnlyThisServer")}</span></div>
         </form>
         <form class="settings-card" action={`/api/dashboard/${guildId}`} method="POST" data-autosave-form>
@@ -766,7 +842,7 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
             data-incomplete={t("autoSaveIncomplete")}
             role="status"
             aria-live="polite"
-          >{t("autoSaveReady")}</p>
+          ></p>
           <div class="form-actions"><span>{t("changesOnlyThisServer")}</span></div>
         </form>
         <section class="module-card">
@@ -825,7 +901,7 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
               data-incomplete={t("autoSaveIncomplete")}
               role="status"
               aria-live="polite"
-            >{t("autoSaveReady")}</p>
+            ></p>
           </form>
 
           <aside class="overview-side">
@@ -1350,6 +1426,7 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
         ? "Aktuell ist dieses Modul aktiviert. Berechtigte Teammitglieder können das Team-Dashboard öffnen."
         : "Das Team-Dashboard ist für Teammitglieder deaktiviert.";
       hub.querySelector("[data-team-module-toggle]").textContent = enabled ? "Deaktivieren" : "Aktivieren";
+      syncSetup(features);
     };
     const load = async () => {
       const response = await fetch(api);
@@ -1394,6 +1471,70 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
         window.alert("Der Link konnte nicht in die Zwischenablage kopiert werden.");
       }
     });
+
+    const setup = hub.querySelector("[data-team-setup]");
+    const updateSetupProgress = () => {
+      if (!setup) return;
+      const steps = Array.from(setup.querySelectorAll("[data-checklist-step]"));
+      const done = steps.filter((step) => step.classList.contains("done")).length;
+      setup.querySelector("[data-setup-count]").textContent = `${done} von ${steps.length} erledigt`;
+      setup.querySelector("[data-setup-bar]").style.width = `${steps.length ? done / steps.length * 100 : 0}%`;
+    };
+    const syncSetup = (features) => {
+      if (!setup) return;
+      const featuresDone = Object.entries(features).some(([key, value]) => key !== "team_profile" && value);
+      setup.querySelector('[data-checklist-step="features"]')?.classList.toggle("done", featuresDone);
+      setup.querySelector('[data-checklist-step="module"]')?.classList.toggle("done", Boolean(features.team_profile));
+      updateSetupProgress();
+    };
+    setup?.querySelectorAll("[data-setup-toggle]").forEach((button) => button.addEventListener("click", () => {
+      const collapsed = setup.classList.toggle("collapsed");
+      setup.querySelectorAll("[data-setup-toggle]").forEach((toggle) => toggle.setAttribute("aria-expanded", String(!collapsed)));
+    }));
+    setup?.querySelectorAll("[data-setup-scroll]").forEach((button) => button.addEventListener("click", () => {
+      hub.querySelector(button.dataset.setupScroll)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }));
+
+    const guideBackdrop = hub.querySelector("[data-guide-backdrop]");
+    const guidePopover = hub.querySelector("[data-guide-popover]");
+    const guideSteps = [
+      { title: "Willkommen in der Teamverwaltung", copy: "Hier richtest du dein Team für das Team-Dashboard ein. In einer Minute zeigen wir dir, wo was ist." },
+      { title: "Einrichtung", copy: "Die Checkliste zeigt dir, was noch fehlt. Über „Bearbeiten“ springst du direkt zur passenden Einstellung.", target: "[data-team-setup]" },
+      { title: "Team-Dashboard öffnen", copy: "Hier öffnest du das interne Team-Dashboard in einem neuen Tab.", target: ".team-open-banner" },
+      { title: "Modul aktivieren", copy: "Das Team-Modul schaltet das interne Team-Dashboard für berechtigte Mitglieder frei.", target: "[data-team-module-banner]" },
+      { title: "Funktionen wählen", copy: "Aktiviere oder deaktiviere die Funktionen, die dein Team nutzen soll. Änderungen werden sofort gespeichert.", target: "[data-team-feature-group]" },
+      { title: "Fertig", copy: "Das war's! Du kannst die Tour jederzeit über den Button „Tour“ in der Einrichtung erneut starten." },
+    ];
+    let guideIndex = 0;
+    const closeGuide = () => {
+      hub.querySelectorAll(".team-target-active").forEach((element) => element.classList.remove("team-target-active"));
+      if (guideBackdrop) guideBackdrop.hidden = true;
+      if (guidePopover) guidePopover.hidden = true;
+      document.body.classList.remove("team-guide-open");
+    };
+    const renderGuide = () => {
+      hub.querySelectorAll(".team-target-active").forEach((element) => element.classList.remove("team-target-active"));
+      if (guideIndex < 0 || guideIndex >= guideSteps.length) return closeGuide();
+      const step = guideSteps[guideIndex];
+      guidePopover.querySelector("[data-guide-title]").textContent = step.title;
+      guidePopover.querySelector("[data-guide-copy]").textContent = step.copy;
+      guidePopover.querySelector("[data-guide-count]").textContent = `${guideIndex + 1} / ${guideSteps.length}`;
+      guidePopover.querySelector("[data-guide-back]").hidden = guideIndex === 0;
+      guidePopover.querySelector("[data-guide-next]").textContent = guideIndex === guideSteps.length - 1 ? "Fertig" : "Weiter";
+      guidePopover.hidden = false;
+      guideBackdrop.hidden = false;
+      document.body.classList.add("team-guide-open");
+      const target = step.target && hub.querySelector(step.target);
+      if (target) {
+        target.classList.add("team-target-active");
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    };
+    hub.querySelectorAll("[data-guide-start]").forEach((button) => button.addEventListener("click", () => { guideIndex = 0; renderGuide(); }));
+    guidePopover.querySelector("[data-guide-exit]").addEventListener("click", closeGuide);
+    guidePopover.querySelector("[data-guide-back]").addEventListener("click", () => { guideIndex = Math.max(0, guideIndex - 1); renderGuide(); });
+    guidePopover.querySelector("[data-guide-next]").addEventListener("click", () => { guideIndex += 1; renderGuide(); });
+
     void load().catch((error) => window.alert(error.message));
   }
 </script>
@@ -1627,10 +1768,40 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
   .team-module-banner strong { font-size: 11px; }
   .team-module-banner p { margin: 4px 0 0; font-size: 10px; opacity: .8; }
   .team-module-banner button { margin-left: auto; padding: 6px 9px; border: 1px solid currentColor; border-radius: 6px; color: inherit; background: transparent; font: inherit; font-size: 9px; cursor: pointer; }
-  .team-setup-bar { display: flex; align-items: center; gap: 13px; padding: 14px 18px; border: 1px solid #2d2e37; border-radius: 8px; background: #15161b; }
-  .team-setup-bar strong { font-size: 12px; }
-  .team-setup-bar span { margin-left: auto; color: #8d8b98; font-size: 9px; }
-  .team-setup-bar button, .team-setup-bar a { padding: 6px 8px; border: 1px solid #34323f; border-radius: 6px; color: #c3bdce; background: #191a22; font: inherit; font-size: 9px; text-decoration: none; cursor: pointer; }
+  .team-setup { display: grid; border: 1px solid #2d2e37; border-radius: 8px; background: #15161b; }
+  .team-setup-header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 15px 18px; }
+  .team-setup-heading { padding: 0; border: 0; color: #e8e7ed; background: transparent; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .team-setup-count { margin-left: auto; color: #8d8b98; font-size: 10px; }
+  .team-setup-action { padding: 7px 10px; border: 1px solid #34323f; border-radius: 6px; color: #c3bdce; background: #191a22; font: inherit; font-size: 10px; cursor: pointer; }
+  .team-setup-action:hover { border-color: #7969dc; color: #fff; }
+  .team-setup-caret { padding: 4px 8px; border: 0; color: #8d8b98; background: transparent; font: inherit; font-size: 12px; cursor: pointer; transition: transform .15s ease; }
+  .team-setup.collapsed .team-setup-caret { transform: rotate(180deg); }
+  .team-setup-body { display: grid; gap: 14px; padding: 0 18px 18px; }
+  .team-setup.collapsed .team-setup-body { display: none; }
+  .team-setup-track { height: 4px; overflow: hidden; border-radius: 5px; background: #26272e; }
+  .team-setup-track i { display: block; width: 0; height: 100%; border-radius: inherit; background: #22c878; transition: width .2s ease; }
+  .team-setup-steps { display: grid; }
+  .team-setup-step { display: flex; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid #ffffff13; }
+  .team-setup-check { display: grid; width: 27px; height: 27px; flex: 0 0 27px; place-items: center; border: 1px solid #373841; border-radius: 50%; color: transparent; background: #1d1e24; }
+  .team-setup-step.done .team-setup-check { border-color: #1ca662; color: #e7fff0; background: #16834b; }
+  .team-setup-text { display: grid; flex: 1; gap: 3px; min-width: 0; }
+  .team-setup-text strong { color: #e5e3eb; font-size: 12px; }
+  .team-setup-text small { color: #90929e; font-size: 10px; }
+  .team-setup-edit { flex: 0 0 auto; padding: 7px 10px; border: 1px solid #34323f; border-radius: 6px; color: #c3bdce; background: #191a22; font: inherit; font-size: 10px; text-decoration: none; cursor: pointer; }
+  .team-setup-edit:hover { border-color: #7969dc; color: #fff; }
+  .team-guide-backdrop { position: fixed; z-index: 2000; inset: 0; background: #05060bcc; backdrop-filter: blur(2px); }
+  .team-guide-popover { position: fixed; z-index: 2003; top: 50%; left: 50%; display: grid; width: min(380px, calc(100vw - 28px)); gap: 10px; padding: 16px; transform: translate(-50%, -50%); border: 1px solid #34353f; border-radius: 9px; color: #e9e8ef; background: #111217; box-shadow: 0 18px 55px #0009; }
+  .team-guide-backdrop[hidden], .team-guide-popover[hidden] { display: none !important; }
+  .team-guide-popover > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .team-guide-popover h2 { margin: 0; font-size: 14px; }
+  .team-guide-popover header p { margin: 0; color: #9294a1; font-size: 10px; }
+  .team-guide-popover > p { margin: 0; color: #9da0ab; font-size: 11px; line-height: 1.55; }
+  .team-guide-popover > footer { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+  .team-guide-popover footer > div { display: flex; gap: 7px; }
+  .team-guide-popover footer button { min-height: 30px; padding: 0 10px; border: 0; border-radius: 6px; color: #c4c3cd; background: transparent; font: inherit; font-size: 10px; cursor: pointer; }
+  .team-guide-popover footer .team-guide-next { color: #fff; background: #6356b9; }
+  :global(.team-target-active) { position: relative; z-index: 2001; border-color: #7566e8 !important; box-shadow: 0 0 0 3px #7566e877, 0 0 35px #7566e844 !important; }
+  :global(body.team-guide-open) { overflow: hidden; }
   .team-feature-group > header { margin-bottom: 11px; }
   .team-feature-group > header h2, .team-feature-group-heading h2 { margin: 0 0 4px; font-size: 13px; }
   .team-feature-group > header p, .team-feature-group-heading p { margin: 0; color: #85838f; font-size: 10px; }
@@ -1653,6 +1824,6 @@ const documentationUrl = "https://discord.gg/GhKNTaJWbb";
   @media (max-width: 900px) { .settings-grid { grid-template-columns: minmax(0, 1fr); } .side-card { position: static; } .overview-grid { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 900px) { .team-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 650px) { .team-row { align-items: stretch; flex-direction: column; } .team-row-controls { align-items: stretch; flex-direction: column; } .team-row-controls select, .team-row > select { max-width: none; } }
-  @media (max-width: 650px) { .team-feature-grid { grid-template-columns: 1fr; } .team-open-banner { flex-wrap: wrap; } .team-open-text { width: 100%; margin-left: 0; } .team-module-banner { align-items: flex-start; flex-wrap: wrap; } .team-module-banner button { margin-left: auto; } .team-setup-bar { flex-wrap: wrap; } .team-setup-bar span { width: 100%; margin: 0; } }
+  @media (max-width: 650px) { .team-feature-grid { grid-template-columns: 1fr; } .team-open-banner { flex-wrap: wrap; } .team-open-text { width: 100%; margin-left: 0; } .team-module-banner { align-items: flex-start; flex-wrap: wrap; } .team-module-banner button { margin-left: auto; } .team-setup-step { flex-wrap: wrap; padding: 10px 0; } }
   @media (max-width: 560px) { .page-heading { align-items: flex-start; flex-direction: column; } .setup-card { align-items: flex-start; flex-wrap: wrap; } .setup-card .primary-button { width: 100%; } .overview-grid { grid-template-columns: 1fr; } .timezone-row { align-items: stretch; flex-direction: column; } .timezone-detect { width: 100%; } .form-actions { align-items: stretch; flex-direction: column; } .form-actions .primary-button { width: 100%; } .ticket-actions { flex-direction: column; } .ticket-actions button { width: 100%; } }
 </style>

@@ -62,7 +62,7 @@ const saved = Astro.url.searchParams.get("saved") === "1";
         data-incomplete={t("autoSaveIncomplete")}
         role="status"
         aria-live="polite"
-      >{t("autoSaveReady")}</p>
+      ></p>
       <div class="form-footer">
         <span>{preferences.language === "en" ? "These preferences only affect your account." : "Diese Einstellungen gelten nur für dein Konto."}</span>
         <button type="submit">{t("save")} <span>→</span></button>

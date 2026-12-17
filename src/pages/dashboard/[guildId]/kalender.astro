@@ -1,0 +1,118 @@
+---
+import DashboardLayout from "../../../components/DashboardLayout.astro";
+import { hasManageGuildPermission, readDashboardSession } from "../../../lib/server/auth.mjs";
+import { getBotGuilds, getGuildTeamCalendarSettings, getUserPreferences } from "../../../lib/server/db.mjs";
+
+export const prerender = false;
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId } = Astro.params;
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+if (!/^\d{17,20}$/.test(guildId || "") || !manageableGuild || !hasManageGuildPermission(manageableGuild)) {
+  return new Response("Nur Server-Admins dürfen die Kalender-Einstellungen bearbeiten.", { status: 403 });
+}
+const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const [settings, preferences] = await Promise.all([
+  getGuildTeamCalendarSettings(guildId),
+  getUserPreferences(session.user.id),
+]);
+const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: botGuild.icon || manageableGuild.icon };
+---
+
+<DashboardLayout user={session.user} preferences={preferences} title={`Kalender & Meetings · ${guild.name}`}>
+  <main class="cal-setup" data-cal-setup data-api={`/api/dashboard/${guildId}/team`}>
+    <a class="cal-back" href={`/dashboard/${guildId}/teamverwaltung`}>← Zur Übersicht</a>
+    <header class="cal-heading">
+      <span class="cal-heading-icon">▣</span>
+      <div>
+        <h1>Kalender &amp; Meetings</h1>
+        <p>Termine und Meetings mit Zu- und Absagen, Anwesenheit und Erinnerungen.</p>
+      </div>
+      <a class="cal-open" href={`/team-dashboard/${guildId}/kalender`} target="_blank" rel="noreferrer">↗ Im Team-Dashboard öffnen</a>
+    </header>
+
+    <form class="cal-card" data-cal-form>
+      <div class="cal-card-head"><h2>Einstellungen</h2></div>
+      <div class="cal-grid">
+        <div class="cal-field">
+          <span class="cal-label">Standard-Zusage</span>
+          <small>Wer auf einen Termin nicht geantwortet und keine Abwesenheit eingetragen hat, gilt als zugesagt. Fehlt er, zählt das als No-Show.</small>
+          <label class="cal-toggle">
+            <input type="checkbox" name="defaultAccept" checked={settings.defaultAccept} />
+            <span class="cal-toggle-track" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="cal-field">
+          <span class="cal-label">Gruppen</span>
+          <small>Termine und Serien können Gruppen bekommen, z.B. für Competitions. So siehst du auf einen Blick, ob jede Gruppe besetzt ist.</small>
+          <label class="cal-toggle">
+            <input type="checkbox" name="groups" checked={settings.groups} />
+            <span class="cal-toggle-track" aria-hidden="true"></span>
+          </label>
+        </div>
+      </div>
+
+      <p class="cal-status" data-cal-status data-ready="Änderungen werden automatisch gespeichert." data-saving="Wird gespeichert …" data-saved="Änderungen gespeichert." data-failed="Speichern fehlgeschlagen." role="status" aria-live="polite"></p>
+    </form>
+  </main>
+</DashboardLayout>
+
+<script>
+  import { enableAutoSave } from "../../../lib/client/autosave.mjs";
+  const root = document.querySelector("[data-cal-setup]");
+  if (root) {
+    const form = root.querySelector("[data-cal-form]");
+    const status = root.querySelector("[data-cal-status]");
+
+    enableAutoSave(form, {
+      status,
+      save: async () => {
+        const response = await fetch(root.dataset.api, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "calendar_settings_save",
+            settings: {
+              defaultAccept: form.elements.namedItem("defaultAccept").checked,
+              groups: form.elements.namedItem("groups").checked,
+            },
+          }),
+        });
+        if (!response.ok) throw new Error((await response.text()) || "Die Änderungen konnten nicht gespeichert werden.");
+      },
+    });
+  }
+</script>
+
+<style is:global>
+  .cal-setup { max-width: 1080px; margin: 0 auto; color: #e8e7ed; }
+  .cal-back { display: inline-block; margin-bottom: 18px; color: #a7a5b1; font-size: 13px; }
+  .cal-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+  .cal-heading-icon { display: inline-flex; flex: none; width: 46px; height: 46px; align-items: center; justify-content: center; border: 1px solid #4a3f8f; border-radius: 12px; color: #b7adff; background: #241f3d; font-size: 22px; }
+  .cal-heading h1 { margin: 0; font-size: 28px; }
+  .cal-heading p { margin: 4px 0 0; color: #9698a5; font-size: 13px; max-width: 720px; }
+  .cal-open { display: inline-flex; flex: none; min-height: 38px; align-items: center; gap: 8px; margin-left: auto; padding: 0 14px; border: 1px solid #393a45; border-radius: 8px; color: #e3e2e8; background: #1a1b21; font-size: 12.5px; font-weight: 600; }
+  .cal-open:hover { border-color: #4c4d5a; color: #fff; }
+  .cal-card { overflow: hidden; margin-bottom: 18px; border: 1px solid #30313a; border-radius: 10px; background: #15161b; }
+  .cal-card-head { padding: 18px 20px; border-bottom: 1px solid #30313a; }
+  .cal-card-head h2 { margin: 0; font-size: 17px; }
+  .cal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 44px; padding: 20px; }
+  .cal-field { display: grid; gap: 8px; color: #e3e2e8; align-content: start; }
+  .cal-label { font-size: 13px; font-weight: 650; }
+  .cal-field small { color: #9698a5; font-size: 12px; font-weight: 400; line-height: 1.55; }
+  .cal-toggle { display: inline-flex; align-items: center; margin-top: 2px; cursor: pointer; }
+  .cal-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .cal-toggle-track { position: relative; width: 42px; height: 24px; border-radius: 999px; background: #3a3b46; transition: background 0.15s ease; }
+  .cal-toggle-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #c9c8d4; transition: transform 0.15s ease, background 0.15s ease; }
+  .cal-toggle input:checked + .cal-toggle-track { background: #6558c6; }
+  .cal-toggle input:checked + .cal-toggle-track::after { transform: translateX(18px); background: #fff; }
+  .cal-toggle input:focus-visible + .cal-toggle-track { outline: 2px solid #7868ed88; outline-offset: 2px; }
+  .cal-status { min-height: 18px; margin: 0; padding: 14px 20px 0; border-top: 1px solid #30313a; color: #a4d5b1; font-size: 12px; }
+  @media (max-width: 760px) {
+    .cal-grid { grid-template-columns: 1fr; }
+    .cal-heading { flex-wrap: wrap; }
+    .cal-open { margin-left: 0; }
+  }
+</style>

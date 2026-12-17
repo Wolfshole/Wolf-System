@@ -1,0 +1,199 @@
+---
+import DashboardLayout from "../../../components/DashboardLayout.astro";
+import {
+  fetchBotTextChannels,
+  hasManageGuildPermission,
+  readDashboardSession,
+} from "../../../lib/server/auth.mjs";
+import { getBotGuilds, getGuildTeamRankSettings, getUserPreferences } from "../../../lib/server/db.mjs";
+
+export const prerender = false;
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId } = Astro.params;
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+if (!/^\d{17,20}$/.test(guildId || "") || !manageableGuild || !hasManageGuildPermission(manageableGuild)) {
+  return new Response("Nur Server-Admins dürfen das Up- & Downrank-System bearbeiten.", { status: 403 });
+}
+const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const [rankSettings, preferences] = await Promise.all([
+  getGuildTeamRankSettings(guildId),
+  getUserPreferences(session.user.id),
+]);
+let channels = [];
+try {
+  channels = await fetchBotTextChannels(guildId);
+} catch {
+  channels = [];
+}
+const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: botGuild.icon || manageableGuild.icon };
+---
+
+<DashboardLayout user={session.user} preferences={preferences} title={`Up- & Downrank · ${guild.name}`}>
+  <main class="rank-setup" data-rank-setup data-api={`/api/dashboard/${guildId}/team`}>
+    <a class="rank-back" href={`/dashboard/${guildId}/teamverwaltung`}>← Zur Übersicht</a>
+    <header class="rank-heading">
+      <span class="rank-heading-icon">↕</span>
+      <div>
+        <h1>Up- &amp; Downrank</h1>
+        <p>Mitglieder im Team-Dashboard befördern, zurückstufen und entfernen, die Rollen passt der Bot an. Hier legst du die Log-Kanäle fest.</p>
+      </div>
+      <a class="rank-open" href={`/team-dashboard/${guildId}`} target="_blank" rel="noreferrer">↗ Im Team-Dashboard öffnen</a>
+    </header>
+
+    <form class="rank-card" data-rank-form>
+      <div class="rank-card-head"><h2>Log-Kanäle und Rollen</h2></div>
+      <div class="rank-grid">
+        <label class="rank-field">
+          <span class="rank-label">Log-Kanal für Entfernungen</span>
+          <small>Hier meldet der Bot, wenn jemand aus dem Team entfernt wird.</small>
+          <select name="removeLogChannelId">
+            <option value="">Kein Kanal gewählt</option>
+            {channels.map((channel) => (
+              <option value={channel.id} selected={channel.id === rankSettings.removeLogChannelId}># {channel.name}</option>
+            ))}
+          </select>
+        </label>
+
+        <label class="rank-field">
+          <span class="rank-label">Log-Kanal für Rangänderungen</span>
+          <small>Hier meldet der Bot Beförderungen und Rückstufungen.</small>
+          <select name="rankLogChannelId">
+            <option value="">Kein Kanal gewählt</option>
+            {channels.map((channel) => (
+              <option value={channel.id} selected={channel.id === rankSettings.rankLogChannelId}># {channel.name}</option>
+            ))}
+          </select>
+        </label>
+
+        <div class="rank-field">
+          <span class="rank-label">Rolle des alten Rangs entfernen</span>
+          <small>Beim Befördern und Zurückstufen nimmt der Bot die Rolle der bisherigen Laufbahn weg.</small>
+          <label class="rank-toggle">
+            <input type="checkbox" name="removeOldRankRole" checked={rankSettings.removeOldRankRole} />
+            <span class="rank-toggle-track" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="rank-field">
+          <span class="rank-label">Weitere Teamrollen beim Rauswurf entfernen</span>
+          <small>Wirft jemand ein Mitglied aus dem Team, nimmt der Bot zusätzlich die Supporter-Rollen aller Ticket-Kategorien sowie die Support- und Dienst-Rolle aller Support-Räume weg. Rollen über der Rolle des Bots bleiben bestehen.</small>
+          <label class="rank-toggle">
+            <input type="checkbox" name="removeAllTeamRoles" checked={rankSettings.removeAllTeamRoles} />
+            <span class="rank-toggle-track" aria-hidden="true"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="rank-nick">
+        <div class="rank-nick-head">
+          <span class="rank-label">Nickname-Format für Rang-Präfixe</span>
+          <em class="rank-preview">Vorschau: <b data-rank-preview>AD | Alex</b></em>
+        </div>
+        <small>Hat ein Rang ein Nickname-Präfix, setzt der Bot den Nickname seiner Mitglieder nach diesem Format: %prefix% wird zum Präfix des Rangs, %name% zum Namen des Mitglieds. Dafür braucht der Bot die Berechtigung „Mitglieder-Nicknames verwalten". Den Server-Owner und Mitglieder über der Rolle des Bots kann er nicht umbenennen.</small>
+        <input name="nicknameFormat" maxlength="80" value={rankSettings.nicknameFormat} placeholder="%prefix% | %name%" />
+        <div class="rank-chips">
+          <button type="button" data-rank-chip="%prefix%">%prefix%</button>
+          <button type="button" data-rank-chip="%name%">%name%</button>
+        </div>
+      </div>
+
+      <p class="rank-status" data-rank-status data-ready="Änderungen werden automatisch gespeichert." data-saving="Wird gespeichert …" data-saved="Änderungen gespeichert." data-failed="Speichern fehlgeschlagen." data-incomplete="Bitte gib ein Nickname-Format an." role="status" aria-live="polite"></p>
+    </form>
+  </main>
+</DashboardLayout>
+
+<script>
+  import { enableAutoSave } from "../../../lib/client/autosave.mjs";
+  const root = document.querySelector("[data-rank-setup]");
+  if (root) {
+    const form = root.querySelector("[data-rank-form]");
+    const status = root.querySelector("[data-rank-status]");
+    const formatInput = form.elements.namedItem("nicknameFormat");
+    const preview = root.querySelector("[data-rank-preview]");
+
+    const updatePreview = () => {
+      const value = formatInput.value || "%prefix% | %name%";
+      preview.textContent = value.replaceAll("%prefix%", "AD").replaceAll("%name%", "Alex");
+    };
+    updatePreview();
+
+    const controller = enableAutoSave(form, {
+      status,
+      save: async () => {
+        const response = await fetch(root.dataset.api, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "rank_settings_save",
+            settings: {
+              removeLogChannelId: form.elements.namedItem("removeLogChannelId").value,
+              rankLogChannelId: form.elements.namedItem("rankLogChannelId").value,
+              removeOldRankRole: form.elements.namedItem("removeOldRankRole").checked,
+              removeAllTeamRoles: form.elements.namedItem("removeAllTeamRoles").checked,
+              nicknameFormat: formatInput.value,
+            },
+          }),
+        });
+        if (!response.ok) throw new Error((await response.text()) || "Die Änderungen konnten nicht gespeichert werden.");
+      },
+    });
+
+    formatInput.addEventListener("input", updatePreview);
+
+    for (const chip of root.querySelectorAll("[data-rank-chip]")) {
+      chip.addEventListener("click", () => {
+        const token = chip.dataset.rankChip;
+        const start = formatInput.selectionStart ?? formatInput.value.length;
+        const end = formatInput.selectionEnd ?? formatInput.value.length;
+        formatInput.value = formatInput.value.slice(0, start) + token + formatInput.value.slice(end);
+        const caret = start + token.length;
+        formatInput.setSelectionRange(caret, caret);
+        formatInput.focus();
+        updatePreview();
+        controller.schedule();
+      });
+    }
+  }
+</script>
+
+<style is:global>
+  .rank-setup { max-width: 1080px; margin: 0 auto; color: #e8e7ed; }
+  .rank-back { display: inline-block; margin-bottom: 18px; color: #a7a5b1; font-size: 13px; }
+  .rank-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+  .rank-heading-icon { display: inline-flex; flex: none; width: 46px; height: 46px; align-items: center; justify-content: center; border: 1px solid #4a3f8f; border-radius: 12px; color: #b7adff; background: #241f3d; font-size: 22px; }
+  .rank-heading h1 { margin: 0; font-size: 28px; }
+  .rank-heading p { margin: 4px 0 0; color: #9698a5; font-size: 13px; max-width: 720px; }
+  .rank-open { display: inline-flex; flex: none; min-height: 38px; align-items: center; gap: 8px; margin-left: auto; padding: 0 14px; border: 1px solid #393a45; border-radius: 8px; color: #e3e2e8; background: #1a1b21; font-size: 12.5px; font-weight: 600; }
+  .rank-open:hover { border-color: #4c4d5a; color: #fff; }
+  .rank-card { overflow: hidden; margin-bottom: 18px; border: 1px solid #30313a; border-radius: 10px; background: #15161b; }
+  .rank-card-head { padding: 18px 20px; border-bottom: 1px solid #30313a; }
+  .rank-card-head h2 { margin: 0; font-size: 17px; }
+  .rank-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 44px; padding: 20px; }
+  .rank-field { display: grid; gap: 8px; color: #e3e2e8; align-content: start; }
+  .rank-label { font-size: 13px; font-weight: 650; }
+  .rank-field small, .rank-nick small { color: #9698a5; font-size: 12px; font-weight: 400; line-height: 1.55; }
+  .rank-field select, .rank-nick input { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid #393a45; border-radius: 7px; color: #eee; background: #101116; font: inherit; font-size: 13px; }
+  .rank-field select:focus, .rank-nick input:focus { border-color: #7868ed; outline: 2px solid #7868ed44; }
+  .rank-toggle { display: inline-flex; align-items: center; cursor: pointer; }
+  .rank-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .rank-toggle-track { position: relative; width: 42px; height: 24px; border-radius: 999px; background: #3a3b46; transition: background 0.15s ease; }
+  .rank-toggle-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #c9c8d4; transition: transform 0.15s ease, background 0.15s ease; }
+  .rank-toggle input:checked + .rank-toggle-track { background: #6558c6; }
+  .rank-toggle input:checked + .rank-toggle-track::after { transform: translateX(18px); background: #fff; }
+  .rank-toggle input:focus-visible + .rank-toggle-track { outline: 2px solid #7868ed88; outline-offset: 2px; }
+  .rank-nick { display: grid; gap: 10px; padding: 0 20px 20px; }
+  .rank-nick-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .rank-preview { color: #9698a5; font-size: 12px; font-style: normal; }
+  .rank-preview b { color: #b7adff; font-weight: 650; }
+  .rank-chips { display: flex; gap: 10px; }
+  .rank-chips button { min-height: 30px; padding: 0 12px; border: 1px solid #5b4fb0; border-radius: 7px; color: #cdc6ff; background: #2a2547; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .rank-chips button:hover { background: #352e5c; }
+  .rank-status { min-height: 18px; margin: 0; padding: 14px 20px 0; border-top: 1px solid #30313a; color: #a4d5b1; font-size: 12px; }
+  @media (max-width: 760px) {
+    .rank-grid { grid-template-columns: 1fr; }
+    .rank-heading { flex-wrap: wrap; }
+    .rank-open { margin-left: 0; }
+  }
+</style>

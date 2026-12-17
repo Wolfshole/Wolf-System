@@ -4,6 +4,7 @@ import {
   fetchBotGuildMember,
   fetchBotGuildMembers,
   fetchBotRoles,
+  fetchBotTextChannels,
   hasManageGuildPermission,
   applyBotGuildTimeout,
   banBotGuildMember,
@@ -22,6 +23,9 @@ import {
   getGuildTeamConfig,
   getGuildTeamProfile,
   getGuildTeamCareerSettings,
+  getGuildTeamRankSettings,
+  getGuildTeamCalendarSettings,
+  getGuildTeamFeatureSettings,
   getGuildTeamDomains,
   getGuildTeamCustomLinks,
   getGuildTeamFeatures,
@@ -50,6 +54,9 @@ import {
   saveGuildTeamConfig,
   saveGuildTeamProfile,
   saveGuildTeamCareerSettings,
+  saveGuildTeamRankSettings,
+  saveGuildTeamCalendarSettings,
+  saveGuildTeamFeatureSettings,
   saveGuildTeamDomains,
   saveGuildTeamCustomLinks,
   saveTeamPosition,
@@ -69,6 +76,10 @@ import {
   teamFeatureKeys,
   teamFeatureGroups,
 } from "../../../../lib/team-features.mjs";
+import {
+  sanitizeTeamFeatureSettings,
+  teamFeatureSettings,
+} from "../../../../lib/team-feature-settings.mjs";
 import { allTeamPermissionKeys, permissionsForTeamRoles } from "../../../../lib/team-careers.mjs";
 
 export const prerender = false;
@@ -1047,6 +1058,63 @@ export async function POST({ request, params }) {
     await saveGuildTeamCareerSettings(params.guildId, { groups, careers });
     await saveGuildTeamConfig(params.guildId, access.config.leadRoleIds, careers.map((career) => career.roleId));
     return Response.json({ ok: true, groups, careers });
+  }
+
+  if (body.action === "rank_settings_save") {
+    if (!access.isAdmin) return new Response("Nur Server-Admins dürfen die Up- & Downrank-Einstellungen bearbeiten.", { status: 403 });
+    const settings = body.settings;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+      return new Response("Ungültige Einstellungen.", { status: 400 });
+    }
+    const channelId = (value) => (typeof value === "string" ? value.trim() : "");
+    const removeLogChannelId = channelId(settings.removeLogChannelId);
+    const rankLogChannelId = channelId(settings.rankLogChannelId);
+    if ((removeLogChannelId && !isDiscordId(removeLogChannelId)) || (rankLogChannelId && !isDiscordId(rankLogChannelId))) {
+      return new Response("Wähle für die Log-Kanäle gültige Discord-Kanäle aus.", { status: 400 });
+    }
+    if (removeLogChannelId || rankLogChannelId) {
+      const channels = await fetchBotTextChannels(params.guildId).catch(() => []);
+      const channelIds = new Set(channels.map((channel) => channel.id));
+      if ((removeLogChannelId && !channelIds.has(removeLogChannelId)) || (rankLogChannelId && !channelIds.has(rankLogChannelId))) {
+        return new Response("Diese Kanäle existieren auf dem Server nicht.", { status: 400 });
+      }
+    }
+    const nicknameFormat = typeof settings.nicknameFormat === "string" ? settings.nicknameFormat.trim() : "";
+    if (!nicknameFormat || nicknameFormat.length > 80) {
+      return new Response("Bitte gib ein Nickname-Format mit höchstens 80 Zeichen an.", { status: 400 });
+    }
+    const saved = await saveGuildTeamRankSettings(params.guildId, {
+      removeLogChannelId,
+      rankLogChannelId,
+      removeOldRankRole: settings.removeOldRankRole === true,
+      removeAllTeamRoles: settings.removeAllTeamRoles === true,
+      nicknameFormat,
+    });
+    return Response.json({ ok: true, settings: saved });
+  }
+
+  if (body.action === "calendar_settings_save") {
+    if (!access.isAdmin) return new Response("Nur Server-Admins dürfen die Kalender-Einstellungen bearbeiten.", { status: 403 });
+    const settings = body.settings;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+      return new Response("Ungültige Einstellungen.", { status: 400 });
+    }
+    const saved = await saveGuildTeamCalendarSettings(params.guildId, {
+      defaultAccept: settings.defaultAccept === true,
+      groups: settings.groups === true,
+    });
+    return Response.json({ ok: true, settings: saved });
+  }
+
+  if (body.action === "team_feature_settings_save") {
+    if (!access.isAdmin) return new Response("Nur Server-Admins dürfen diese Einstellungen bearbeiten.", { status: 403 });
+    const featureKey = String(body.featureKey || "");
+    if (!teamFeatureSettings[featureKey]) {
+      return new Response("Unbekannte Einstellungsseite.", { status: 400 });
+    }
+    const settings = sanitizeTeamFeatureSettings(featureKey, body.settings);
+    const saved = await saveGuildTeamFeatureSettings(params.guildId, featureKey, settings);
+    return Response.json({ ok: true, settings: saved });
   }
 
   if (!access.isAdmin && !access.isLead && body.action !== "application_review") {

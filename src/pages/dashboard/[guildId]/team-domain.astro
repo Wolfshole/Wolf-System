@@ -30,7 +30,7 @@ const currentHost = Astro.url.hostname;
       <label>Bewerbungsportal-Domain<input name="applicationsHost" value={domains.applicationsHost} placeholder="bewerbung.deinedomain.de" autocomplete="url" /><small>Beispiel: bewerbung.deinedomain.de</small></label>
       <p class="domain-note">Trage nur den Hostnamen ein, ohne <code>https://</code> oder Pfad. Speichern merkt die gewünschten Domains vor. Danach müssen sie bei Netlify zur Website hinzugefügt und beim Domain-Anbieter per DNS auf die Website zeigen.</p>
       <p class="domain-host">Aktuelle Website-Adresse: <code>{currentHost}</code></p>
-      <p class="domain-status" data-domain-status data-ready="Änderungen werden automatisch gespeichert." data-saving="Domains werden gespeichert …" data-saved="Domains gespeichert." data-failed="Speichern fehlgeschlagen." data-incomplete="Bitte gültige Hostnamen eingeben." role="status" aria-live="polite">Änderungen werden automatisch gespeichert.</p>
+      <p class="domain-status" data-domain-status data-ready="Änderungen werden automatisch gespeichert." data-saving="Domains werden gespeichert …" data-saved="Domains gespeichert." data-failed="Speichern fehlgeschlagen." data-incomplete="Bitte gültige Hostnamen eingeben." role="status" aria-live="polite"></p>
       <footer><a href={`/dashboard/${guildId}/teamverwaltung`}>Abbrechen</a><button type="submit">Domains speichern</button></footer>
     </form>
   </main>

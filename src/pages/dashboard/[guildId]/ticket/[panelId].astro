@@ -56,7 +56,7 @@ const value = (name, fallback = "") => panelSettings[name] ?? fallback;
           <CustomSelect id="panel-channel" name="panel_channel_id" options={textChannels.map((channel) => ({ value: channel.id, label: `# ${channel.name}` }))} value={panelRow.panel_channel_id || ""} placeholder="Kanal auswählen" emptyMessage="Keine Textkanäle verfügbar" required />
         </label>
       </div>
-      <div class="panel-publish"><span data-status role="status">Änderungen werden automatisch gespeichert.</span><button type="button" class="primary" data-save>Änderungen speichern</button><button type="button" class="primary" data-publish>♧  Panel senden</button></div>
+      <div class="panel-publish"><span data-status role="status"></span><button type="button" class="primary" data-save>Änderungen speichern</button><button type="button" class="primary" data-publish>♧  Panel senden</button></div>
       <nav class="tabs" role="tablist">
         <button type="button" class="tab active" data-tab="general">⚙  Allgemeines</button><button type="button" class="tab" data-tab="messages">▤  Nachrichten</button><button type="button" class="tab" data-tab="categories">▱  Kategorien</button><button type="button" class="tab" data-tab="snippets">▢  Textbausteine</button><button type="button" class="tab" data-tab="flows">♧  Abläufe</button>
       </nav>

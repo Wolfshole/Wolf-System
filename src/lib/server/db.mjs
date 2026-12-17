@@ -148,6 +148,23 @@ if (useMysql) {
       settings_json TEXT NOT NULL DEFAULT '{"groups":[],"careers":[]}',
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS guild_team_rank_settings (
+      guild_id TEXT PRIMARY KEY,
+      settings_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS guild_team_calendar_settings (
+      guild_id TEXT PRIMARY KEY,
+      settings_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS guild_team_feature_settings (
+      guild_id TEXT NOT NULL,
+      feature_key TEXT NOT NULL,
+      settings_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (guild_id, feature_key)
+    );
     CREATE TABLE IF NOT EXISTS guild_team_features (
       guild_id TEXT NOT NULL,
       feature_key TEXT NOT NULL,
@@ -556,6 +573,23 @@ if (useMysql) {
       settings_json LONGTEXT NOT NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_team_rank_settings (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      settings_json LONGTEXT NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_team_calendar_settings (
+      guild_id VARCHAR(32) PRIMARY KEY,
+      settings_json LONGTEXT NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS guild_team_feature_settings (
+      guild_id VARCHAR(32) NOT NULL,
+      feature_key VARCHAR(40) NOT NULL,
+      settings_json LONGTEXT NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (guild_id, feature_key)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS guild_team_features (
       guild_id VARCHAR(32) NOT NULL,
       feature_key VARCHAR(40) NOT NULL,
@@ -818,14 +852,16 @@ if (useMysql) {
     await mysqlPool.query("ALTER TABLE team_positions MODIFY editor_json LONGTEXT NOT NULL");
   }
   const [teamConfigProfileColumns] = await mysqlPool.query(`
-    SELECT COUNT(*) AS column_count
+    SELECT IS_NULLABLE
     FROM information_schema.columns
     WHERE table_schema = DATABASE()
       AND table_name = 'guild_team_config'
       AND column_name = 'profile_json'
   `);
-  if (Number(teamConfigProfileColumns[0].column_count) === 0) {
+  if (teamConfigProfileColumns.length === 0) {
     await mysqlPool.query("ALTER TABLE guild_team_config ADD COLUMN profile_json LONGTEXT NULL");
+  } else if (teamConfigProfileColumns[0].IS_NULLABLE === "NO") {
+    await mysqlPool.query("ALTER TABLE guild_team_config MODIFY COLUMN profile_json LONGTEXT NULL");
   }
   const [reportChannelColumns] = await mysqlPool.query(`
     SELECT COUNT(*) AS column_count
@@ -1018,6 +1054,9 @@ export async function migrateSqliteToMysql(sourcePath) {
     ticket_ratings: ["transcript_id", "guild_id", "user_id", "rating", "created_at"],
     guild_team_config: ["guild_id", "lead_role_ids_json", "rank_role_ids_json", "profile_json", "updated_at"],
     guild_team_career_settings: ["guild_id", "settings_json", "updated_at"],
+    guild_team_rank_settings: ["guild_id", "settings_json", "updated_at"],
+    guild_team_calendar_settings: ["guild_id", "settings_json", "updated_at"],
+    guild_team_feature_settings: ["guild_id", "feature_key", "settings_json", "updated_at"],
     guild_team_features: ["guild_id", "feature_key", "enabled", "updated_at"],
     guild_team_domains: ["guild_id", "dashboard_host", "applications_host", "updated_at"],
     guild_team_custom_links: ["guild_id", "links_json", "updated_at"],
@@ -1079,6 +1118,9 @@ export async function migrateSqliteToMysql(sourcePath) {
     ticket_ratings: ["transcript_id"],
     guild_team_config: ["guild_id"],
     guild_team_career_settings: ["guild_id"],
+    guild_team_rank_settings: ["guild_id"],
+    guild_team_calendar_settings: ["guild_id"],
+    guild_team_feature_settings: ["guild_id", "feature_key"],
     guild_team_features: ["guild_id", "feature_key"],
     guild_team_domains: ["guild_id"],
     guild_team_custom_links: ["guild_id"],
@@ -1494,8 +1536,8 @@ export async function saveGuildTeamConfig(guildId, leadRoleIds, rankRoleIds) {
   const values = [guildId, JSON.stringify(leadRoleIds), JSON.stringify(rankRoleIds)];
   if (mysqlPool) {
     await execute(`
-      INSERT INTO guild_team_config (guild_id, lead_role_ids_json, rank_role_ids_json)
-      VALUES (?, ?, ?)
+      INSERT INTO guild_team_config (guild_id, lead_role_ids_json, rank_role_ids_json, profile_json)
+      VALUES (?, ?, ?, '{}')
       ON DUPLICATE KEY UPDATE
         lead_role_ids_json = VALUES(lead_role_ids_json),
         rank_role_ids_json = VALUES(rank_role_ids_json)
@@ -1604,6 +1646,142 @@ export async function saveGuildTeamCareerSettings(guildId, settings) {
       settings_json = excluded.settings_json,
       updated_at = CURRENT_TIMESTAMP
   `, [guildId, serialized]);
+}
+
+const defaultTeamRankSettings = {
+  removeLogChannelId: "",
+  rankLogChannelId: "",
+  removeOldRankRole: true,
+  removeAllTeamRoles: false,
+  nicknameFormat: "%prefix% | %name%",
+};
+
+const sanitizeTeamRankSettings = (settings) => {
+  const source = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
+  const channelId = (value) => (typeof value === "string" && /^\d{17,20}$/.test(value) ? value : "");
+  const format = typeof source.nicknameFormat === "string" ? source.nicknameFormat.trim().slice(0, 80) : "";
+  return {
+    removeLogChannelId: channelId(source.removeLogChannelId),
+    rankLogChannelId: channelId(source.rankLogChannelId),
+    removeOldRankRole: typeof source.removeOldRankRole === "boolean" ? source.removeOldRankRole : defaultTeamRankSettings.removeOldRankRole,
+    removeAllTeamRoles: typeof source.removeAllTeamRoles === "boolean" ? source.removeAllTeamRoles : defaultTeamRankSettings.removeAllTeamRoles,
+    nicknameFormat: format || defaultTeamRankSettings.nicknameFormat,
+  };
+};
+
+export async function getGuildTeamRankSettings(guildId) {
+  const row = await selectOne(
+    "SELECT settings_json FROM guild_team_rank_settings WHERE guild_id = ?",
+    [guildId],
+  );
+  if (!row?.settings_json) return { ...defaultTeamRankSettings };
+  try {
+    return sanitizeTeamRankSettings(JSON.parse(row.settings_json));
+  } catch {
+    return { ...defaultTeamRankSettings };
+  }
+}
+
+export async function saveGuildTeamRankSettings(guildId, settings) {
+  const clean = sanitizeTeamRankSettings(settings);
+  const serialized = JSON.stringify(clean);
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_team_rank_settings (guild_id, settings_json)
+      VALUES (?, ?)
+      ON DUPLICATE KEY UPDATE settings_json = VALUES(settings_json)
+    `, [guildId, serialized]);
+    return clean;
+  }
+  await execute(`
+    INSERT INTO guild_team_rank_settings (guild_id, settings_json)
+    VALUES (?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      settings_json = excluded.settings_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, serialized]);
+  return clean;
+}
+
+const defaultTeamCalendarSettings = {
+  defaultAccept: true,
+  groups: true,
+};
+
+const sanitizeTeamCalendarSettings = (settings) => {
+  const source = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
+  return {
+    defaultAccept: typeof source.defaultAccept === "boolean" ? source.defaultAccept : defaultTeamCalendarSettings.defaultAccept,
+    groups: typeof source.groups === "boolean" ? source.groups : defaultTeamCalendarSettings.groups,
+  };
+};
+
+export async function getGuildTeamCalendarSettings(guildId) {
+  const row = await selectOne(
+    "SELECT settings_json FROM guild_team_calendar_settings WHERE guild_id = ?",
+    [guildId],
+  );
+  if (!row?.settings_json) return { ...defaultTeamCalendarSettings };
+  try {
+    return sanitizeTeamCalendarSettings(JSON.parse(row.settings_json));
+  } catch {
+    return { ...defaultTeamCalendarSettings };
+  }
+}
+
+export async function saveGuildTeamCalendarSettings(guildId, settings) {
+  const clean = sanitizeTeamCalendarSettings(settings);
+  const serialized = JSON.stringify(clean);
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_team_calendar_settings (guild_id, settings_json)
+      VALUES (?, ?)
+      ON DUPLICATE KEY UPDATE settings_json = VALUES(settings_json)
+    `, [guildId, serialized]);
+    return clean;
+  }
+  await execute(`
+    INSERT INTO guild_team_calendar_settings (guild_id, settings_json)
+    VALUES (?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      settings_json = excluded.settings_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, serialized]);
+  return clean;
+}
+
+export async function getGuildTeamFeatureSettings(guildId, featureKey) {
+  const row = await selectOne(
+    "SELECT settings_json FROM guild_team_feature_settings WHERE guild_id = ? AND feature_key = ?",
+    [guildId, featureKey],
+  );
+  if (!row?.settings_json) return null;
+  try {
+    return JSON.parse(row.settings_json);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveGuildTeamFeatureSettings(guildId, featureKey, settings) {
+  const serialized = JSON.stringify(settings ?? {});
+  const values = [guildId, featureKey, serialized];
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_team_feature_settings (guild_id, feature_key, settings_json)
+      VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE settings_json = VALUES(settings_json)
+    `, values);
+    return settings ?? {};
+  }
+  await execute(`
+    INSERT INTO guild_team_feature_settings (guild_id, feature_key, settings_json)
+    VALUES (?, ?, ?)
+    ON CONFLICT(guild_id, feature_key) DO UPDATE SET
+      settings_json = excluded.settings_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, values);
+  return settings ?? {};
 }
 
 export async function getGuildTeamFeatures(guildId) {

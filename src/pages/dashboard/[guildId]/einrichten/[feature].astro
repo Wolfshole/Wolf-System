@@ -1,0 +1,149 @@
+---
+import DashboardLayout from "../../../../components/DashboardLayout.astro";
+import {
+  fetchBotRoles,
+  fetchBotTextChannels,
+  hasManageGuildPermission,
+  readDashboardSession,
+} from "../../../../lib/server/auth.mjs";
+import { getBotGuilds, getGuildTeamFeatureSettings, getUserPreferences } from "../../../../lib/server/db.mjs";
+import { teamFeatureGroups } from "../../../../lib/team-features.mjs";
+import { defaultTeamFeatureSettings, teamFeatureSettings } from "../../../../lib/team-feature-settings.mjs";
+
+export const prerender = false;
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId, feature: featureKey } = Astro.params;
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+if (!/^\d{17,20}$/.test(guildId || "") || !manageableGuild || !hasManageGuildPermission(manageableGuild)) {
+  return new Response("Nur Server-Admins dürfen diese Einstellungen bearbeiten.", { status: 403 });
+}
+const definition = teamFeatureSettings[featureKey];
+if (!definition) return new Response("Einstellungsseite nicht gefunden.", { status: 404 });
+const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const feature = teamFeatureGroups.flatMap((group) => group.features).find((entry) => entry.key === featureKey);
+const kinds = new Set(definition.fields.map((field) => field.kind ?? "toggle"));
+const [saved, preferences, channelList, roleList] = await Promise.all([
+  getGuildTeamFeatureSettings(guildId, featureKey),
+  getUserPreferences(session.user.id),
+  kinds.has("channel") ? fetchBotTextChannels(guildId).catch(() => []) : Promise.resolve([]),
+  kinds.has("role") ? fetchBotRoles(guildId).catch(() => []) : Promise.resolve([]),
+]);
+const channels = channelList;
+const roles = roleList;
+const settings = {
+  ...defaultTeamFeatureSettings(featureKey),
+  ...(saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {}),
+};
+const title = feature?.title || "Einstellungen";
+const description = definition.subtitle || feature?.description || "";
+const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: botGuild.icon || manageableGuild.icon };
+const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `/${feature.dashboardSection}` : ""}`;
+---
+
+<DashboardLayout user={session.user} preferences={preferences} title={`${title} · ${guild.name}`}>
+  <main class="feat-setup" data-feat-setup data-api={`/api/dashboard/${guildId}/team`} data-feature-key={featureKey}>
+    <a class="feat-back" href={`/dashboard/${guildId}/teamverwaltung`}>← Zur Übersicht</a>
+    <header class="feat-heading">
+      <span class="feat-heading-icon">{feature?.icon || "⚙"}</span>
+      <div>
+        <h1>{title}</h1>
+        <p>{description}</p>
+      </div>
+      <a class="feat-open" href={dashboardHref} target="_blank" rel="noreferrer">↗ Im Team-Dashboard öffnen</a>
+    </header>
+
+    <form class="feat-card" data-feat-form>
+      <div class="feat-card-head"><h2>Einstellungen</h2></div>
+      <div class="feat-grid">
+        {definition.fields.map((field) => (
+          <div class="feat-field">
+            <span class="feat-label">{field.label}</span>
+            <small>{field.description}</small>
+            {(field.kind ?? "toggle") === "toggle" ? (
+              <label class="feat-toggle">
+                <input type="checkbox" name={field.key} checked={settings[field.key] === true} />
+                <span class="feat-toggle-track" aria-hidden="true"></span>
+              </label>
+            ) : (
+              <select class="feat-select" name={field.key}>
+                <option value="" selected={!settings[field.key]}>{field.kind === "role" ? "Keine Rolle gewählt" : "Kein Kanal gewählt"}</option>
+                {(field.kind === "role" ? roles : channels).map((entry) => (
+                  <option value={entry.id} selected={entry.id === settings[field.key]}>{field.kind === "channel" ? `# ${entry.name}` : entry.name}</option>
+                ))}
+              </select>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <p class="feat-status" data-feat-status data-ready="Änderungen werden automatisch gespeichert." data-saving="Wird gespeichert …" data-saved="Änderungen gespeichert." data-failed="Speichern fehlgeschlagen." role="status" aria-live="polite"></p>
+    </form>
+  </main>
+</DashboardLayout>
+
+<script>
+  import { enableAutoSave } from "../../../../lib/client/autosave.mjs";
+  const root = document.querySelector("[data-feat-setup]");
+  if (root) {
+    const form = root.querySelector("[data-feat-form]");
+    const status = root.querySelector("[data-feat-status]");
+
+    enableAutoSave(form, {
+      status,
+      save: async () => {
+        const settings = {};
+        form.querySelectorAll("input[type=checkbox]").forEach((input) => {
+          settings[input.name] = input.checked;
+        });
+        form.querySelectorAll("select").forEach((select) => {
+          settings[select.name] = select.value;
+        });
+        const response = await fetch(root.dataset.api, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "team_feature_settings_save",
+            featureKey: root.dataset.featureKey,
+            settings,
+          }),
+        });
+        if (!response.ok) throw new Error((await response.text()) || "Die Änderungen konnten nicht gespeichert werden.");
+      },
+    });
+  }
+</script>
+
+<style is:global>
+  .feat-setup { max-width: 1080px; margin: 0 auto; color: #e8e7ed; }
+  .feat-back { display: inline-block; margin-bottom: 18px; color: #a7a5b1; font-size: 13px; }
+  .feat-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+  .feat-heading-icon { display: inline-flex; flex: none; width: 46px; height: 46px; align-items: center; justify-content: center; border: 1px solid #4a3f8f; border-radius: 12px; color: #b7adff; background: #241f3d; font-size: 22px; }
+  .feat-heading h1 { margin: 0; font-size: 28px; }
+  .feat-heading p { margin: 4px 0 0; color: #9698a5; font-size: 13px; max-width: 720px; }
+  .feat-open { display: inline-flex; flex: none; min-height: 38px; align-items: center; gap: 8px; margin-left: auto; padding: 0 14px; border: 1px solid #393a45; border-radius: 8px; color: #e3e2e8; background: #1a1b21; font-size: 12.5px; font-weight: 600; }
+  .feat-open:hover { border-color: #4c4d5a; color: #fff; }
+  .feat-card { overflow: hidden; margin-bottom: 18px; border: 1px solid #30313a; border-radius: 10px; background: #15161b; }
+  .feat-card-head { padding: 18px 20px; border-bottom: 1px solid #30313a; }
+  .feat-card-head h2 { margin: 0; font-size: 17px; }
+  .feat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 44px; padding: 20px; }
+  .feat-field { display: grid; gap: 8px; color: #e3e2e8; align-content: start; }
+  .feat-label { font-size: 13px; font-weight: 650; }
+  .feat-field small { color: #9698a5; font-size: 12px; font-weight: 400; line-height: 1.55; }
+  .feat-toggle { display: inline-flex; align-items: center; margin-top: 2px; cursor: pointer; }
+  .feat-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .feat-toggle-track { position: relative; width: 42px; height: 24px; border-radius: 999px; background: #3a3b46; transition: background 0.15s ease; }
+  .feat-toggle-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #c9c8d4; transition: transform 0.15s ease, background 0.15s ease; }
+  .feat-toggle input:checked + .feat-toggle-track { background: #6558c6; }
+  .feat-toggle input:checked + .feat-toggle-track::after { transform: translateX(18px); background: #fff; }
+  .feat-toggle input:focus-visible + .feat-toggle-track { outline: 2px solid #7868ed88; outline-offset: 2px; }
+  .feat-select { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid #393a45; border-radius: 7px; color: #eee; background: #101116; font: inherit; font-size: 13px; }
+  .feat-select:focus { border-color: #7868ed; outline: 2px solid #7868ed44; }
+  .feat-status { min-height: 18px; margin: 0; padding: 14px 20px 0; border-top: 1px solid #30313a; color: #a4d5b1; font-size: 12px; }
+  @media (max-width: 760px) {
+    .feat-grid { grid-template-columns: 1fr; }
+    .feat-heading { flex-wrap: wrap; }
+    .feat-open { margin-left: 0; }
+  }
+</style>

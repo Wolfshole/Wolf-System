@@ -63,6 +63,7 @@ export const teamFeatureGroups = [
         description: "Mitglieder reichen Anträge mit Zeitraum ein; die Teamleitung entscheidet darüber.",
         icon: "◷",
         phase: "active",
+        configurable: true,
       },
       {
         key: "activity",
@@ -70,6 +71,7 @@ export const teamFeatureGroups = [
         description: "Aktuell protokollierte Moderationsaktionen; weitere Kennzahlen und Teamziele folgen.",
         icon: "⌁",
         phase: "active",
+        configurable: true,
       },
       {
         key: "tickets",
@@ -77,6 +79,7 @@ export const teamFeatureGroups = [
         description: "Offene Support-Tickets im Team-Dashboard Teammitgliedern zuweisen.",
         icon: "▣",
         phase: "active",
+        configurable: true,
       },
       {
         key: "discord_roster",
@@ -84,6 +87,7 @@ export const teamFeatureGroups = [
         description: "Eine automatisch aktuelle Liste der Teammitglieder in einem Discord-Kanal.",
         icon: "☷",
         phase: "planned",
+        configurable: true,
       },
       {
         key: "team_warnings",
@@ -91,6 +95,7 @@ export const teamFeatureGroups = [
         description: "Interne Verwarnungen mit Höchstzahl und Protokollkanal.",
         icon: "⚠",
         phase: "planned",
+        configurable: true,
       },
       {
         key: "concerns",
@@ -98,6 +103,7 @@ export const teamFeatureGroups = [
         description: "Mitglieder senden vertrauliche Anliegen an die Teamleitung.",
         icon: "▱",
         phase: "active",
+        configurable: true,
         dashboardSection: "kummerkasten",
       },
       {
@@ -106,6 +112,7 @@ export const teamFeatureGroups = [
         description: "Mitglieder können Moderationsentscheidungen anfechten; das Team prüft sie.",
         icon: "☷",
         phase: "active",
+        configurable: true,
         dashboardSection: "widersprueche",
       },
       {
@@ -114,6 +121,7 @@ export const teamFeatureGroups = [
         description: "Regelwerke und Leitfäden mit Ordnern, Freigaben und Änderungsverlauf.",
         icon: "▤",
         phase: "active",
+        configurable: true,
         dashboardSection: "dokumente",
       },
     ],

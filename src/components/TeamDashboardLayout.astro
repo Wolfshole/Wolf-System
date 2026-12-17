@@ -1,6 +1,7 @@
 ---
 import { APP_VERSION } from "../lib/version.mjs";
 import VersionBanner from "./VersionBanner.astro";
+import { getGuildTeamProfile } from "../lib/server/db.mjs";
 
 const {
   user,
@@ -12,12 +13,21 @@ const {
   customLinks = [],
 } = Astro.props;
 
+const profile = await getGuildTeamProfile(guild.id);
+const bannerSrc = profile.banner || "";
+const logoSrc = profile.logo || "";
+const faviconSrc = profile.favicon || "/wolf-icon.png";
+const brandName = profile.name || "Teams";
+const teamLabel = profile.name || `${guild.name} Team`;
+const accent = profile.color || "";
+
 const userAvatar = user.avatar
   ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=64`
   : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(user.id) >> 22n) % 6}.png`;
 const guildIcon = guild.icon
   ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=64`
   : null;
+const navAvatar = logoSrc || guildIcon;
 const path = `/team-dashboard/${guild.id}`;
 const allowedSectionSet = Array.isArray(allowedSections) ? new Set(allowedSections) : null;
 const permissionForSection = (section) => section === "dashboard" ? "start" : section;
@@ -81,24 +91,28 @@ const breadcrumbGroup = visibleNavGroups.find((group) => group.items.some((item)
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#111114" />
-    <link rel="icon" type="image/png" href="/wolf-icon.png" />
-    <title>{title} · Teams</title>
+    <link rel="icon" href={faviconSrc} />
+    <title>{title} · {brandName}</title>
     <script is:inline>
       try { if (localStorage.getItem("wolf:sidebar-collapsed") === "1") document.documentElement.classList.add("sidebar-collapsed"); } catch {}
     </script>
   </head>
   <body>
-    <div class="teams-shell">
+    <div class="teams-shell" style={accent ? `--team-accent:${accent}` : undefined}>
       <aside class="teams-sidebar">
-        <a class="teams-brand" href={homeHref}><img class="teams-brand-icon" src="/wolf-icon.png" alt="" /><strong>Teams</strong></a>
+        <a class="teams-brand" href={homeHref}>
+          <img class="teams-brand-icon" src={logoSrc || "/wolf-icon.png"} alt="" />
+          <strong>{brandName}</strong>
+          {bannerSrc ? <img class="teams-brand-banner" src={bannerSrc} alt="" /> : null}
+        </a>
         <button type="button" class="teams-toggle" data-sidebar-toggle aria-label="Seitenleiste ein- oder ausklappen" aria-expanded="true">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3.5" /><path d="M9.5 4.5v15" /></svg>
         </button>
         <nav class="teams-navigation" aria-label="Team-Dashboard">
           <a class:list={["nav-item", { active: activePage === "dashboard" }]} href={`${path}/dashboard`}><span>⠿</span><span class="nav-label">Dashboard</span></a>
           <a class="server-select" href={`/dashboard/${guild.id}/teamverwaltung`}>
-            <span class="server-avatar">{guildIcon ? <img src={guildIcon} alt="" /> : guild.name.slice(0, 1)}</span>
-            <strong title={`${guild.name} Team`}>{guild.name} Team</strong><span class="chevron" aria-hidden="true">⌄</span>
+            <span class="server-avatar">{navAvatar ? <img src={navAvatar} alt="" /> : guild.name.slice(0, 1)}</span>
+            <strong title={teamLabel}>{teamLabel}</strong><span class="chevron" aria-hidden="true">⌄</span>
           </a>
           <div class="nav-divider"></div>
           {mainNav.filter((item) => canSee(item.id)).map((item) => (
@@ -203,15 +217,16 @@ const breadcrumbGroup = visibleNavGroups.find((group) => group.items.some((item)
   :global(html) { min-width: 320px; min-height: 100%; color-scheme: dark; background: #111114; color: #e4e3e8; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
   :global(body) { min-height: 100vh; margin: 0; }
   a { color: inherit; text-decoration: none; }
-  .teams-shell { min-height: 100vh; }
+  .teams-shell { min-height: 100vh; --team-accent: #8171f6; }
   .teams-sidebar { position: fixed; inset: 10px auto 10px 12px; z-index: 3; display: flex; width: 184px; flex-direction: column; overflow: hidden; border: 1px solid #292a31; border-radius: 9px; background: #121216; transition: width 180ms ease; }
-  .teams-brand { display: flex; height: 52px; flex: 0 0 52px; align-items: center; justify-content: center; gap: 7px; border-bottom: 1px solid #292a31; font-size: 20px; letter-spacing: -.03em; }
+  .teams-brand { position: relative; display: flex; height: 52px; flex: 0 0 52px; align-items: center; justify-content: center; gap: 7px; overflow: hidden; border-bottom: 1px solid #292a31; font-size: 20px; letter-spacing: -.03em; }
   .teams-brand-icon { width: 21px; height: 21px; border-radius: 5px; object-fit: cover; }
+  .teams-brand-banner { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .teams-navigation { display: grid; min-width: 0; align-content: start; gap: 3px; padding: 14px 10px; }
   .nav-item { display: flex; width: 100%; min-width: 0; min-height: 32px; align-items: center; gap: 9px; padding: 0 10px; border-radius: 6px; color: #9a9ca8; font-size: 11px; font-weight: 570; }
   .nav-item > span:first-child { width: 13px; flex: 0 0 13px; color: #717583; text-align: center; }
-  .nav-item.active { color: #8171f6; background: #22212e; }
-  .nav-item.active > span:first-child { color: #7669ef; }
+  .nav-item.active { color: var(--team-accent); background: #22212e; background: color-mix(in srgb, var(--team-accent) 16%, #121216); }
+  .nav-item.active > span:first-child { color: var(--team-accent); }
   .nav-item small { margin-left: auto; padding: 2px 5px; border-radius: 8px; color: #bab5ff; background: #373253; font-size: 8px; }
   .nav-label { overflow: hidden; min-width: 0; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
   .server-select { display: flex; min-width: 0; min-height: 38px; align-items: center; gap: 8px; margin: 5px 0 9px; padding: 0 8px; color: #e0dfe5; font-size: 11px; }
@@ -241,6 +256,7 @@ const breadcrumbGroup = visibleNavGroups.find((group) => group.items.some((item)
     :global(html.sidebar-collapsed) .account-row strong,
     :global(html.sidebar-collapsed) .account-row > span { display: none; }
     :global(html.sidebar-collapsed) .teams-brand { justify-content: flex-start; padding-left: 12px; }
+    :global(html.sidebar-collapsed) .teams-brand-banner { display: none; }
     :global(html.sidebar-collapsed) .teams-navigation { padding: 14px 8px; }
     :global(html.sidebar-collapsed) .nav-item { justify-content: center; gap: 0; padding: 0; }
     :global(html.sidebar-collapsed) .nav-item > span:first-child { flex: 0 0 auto; }
@@ -268,6 +284,6 @@ const breadcrumbGroup = visibleNavGroups.find((group) => group.items.some((item)
   .teams-content { width: min(100%, 1380px); margin: 0 auto; padding: 17px 22px 40px; }
   .teams-breadcrumb { display: flex; align-items: center; gap: 10px; margin: 1px 0 20px; color: #9a9ca8; font-size: 11px; }
   .teams-breadcrumb a { display: flex; align-items: center; gap: 6px; }
-  .teams-breadcrumb strong { color: #8372f5; font-weight: 600; }
+  .teams-breadcrumb strong { color: var(--team-accent); font-weight: 600; }
   @media (max-width: 740px) { .teams-sidebar { position: static; width: auto; min-height: 0; margin: 7px; } .teams-toggle { display: none; } .teams-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); } .teams-navigation .server-select, .nav-divider, .nav-group, .sidebar-bottom { grid-column: 1 / -1; } .teams-sidebar .legal-links { display: none; } .teams-main { margin-left: 0; } .teams-topbar { position: static; } .teams-content { padding: 12px; } }
 </style>
