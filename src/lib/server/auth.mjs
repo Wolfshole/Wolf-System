@@ -10,7 +10,7 @@ import { getSession } from "./db.mjs";
 
 export const SESSION_COOKIE = "wolf_session";
 export const STATE_COOKIE = "wolf_oauth_state";
-export const SESSION_TTL_MS = 60 * 60 * 1000;
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function sha256(value) {
   return createHash("sha256").update(value).digest("hex");

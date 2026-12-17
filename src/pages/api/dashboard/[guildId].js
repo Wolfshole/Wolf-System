@@ -9,6 +9,7 @@ import {
   createUserNotification,
   getGuildSettings,
   hasBotJoinedGuild,
+  saveGuildGeneralSettings,
   saveGuildLogChannel,
   saveGuildModerationRoles,
   saveGuildModerationSettings,
@@ -63,6 +64,33 @@ export async function POST({ request, params }) {
   const form = await request.formData();
   const isAutosave = request.headers.get("x-wolf-autosave") === "true";
   const settingsSection = String(form.get("settings_section") || "");
+  if (settingsSection === "general") {
+    const language = String(form.get("language") || "").trim();
+    const timezone = String(form.get("timezone") || "").trim();
+    if (!["de", "en"].includes(language)) {
+      return new Response("Wähle eine gültige Sprache.", { status: 400 });
+    }
+    if (timezone.length > 64 || (timezone && !/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(timezone))) {
+      return new Response("Wähle eine gültige Zeitzone.", { status: 400 });
+    }
+
+    await saveGuildGeneralSettings(params.guildId, { language, timezone: timezone || null });
+    if (isAutosave) return Response.json({ ok: true });
+
+    const userLanguage = (await getUserPreferences(access.session.user.id)).language;
+    await createUserNotification(
+      access.session.user.id,
+      userLanguage === "en" ? "Server settings updated" : "Server-Einstellungen gespeichert",
+      userLanguage === "en"
+        ? `General settings were updated for ${access.guild.name}.`
+        : `Die allgemeinen Einstellungen für ${access.guild.name} wurden aktualisiert.`,
+    );
+    return new Response(null, {
+      status: 303,
+      headers: { Location: `/dashboard/${params.guildId}/uebersicht?saved=1` },
+    });
+  }
+
   if (settingsSection === "moderation_roles") {
     const permissionNames = [
       "ban",

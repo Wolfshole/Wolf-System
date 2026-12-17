@@ -56,9 +56,9 @@ const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: 
         const controls = document.createElement("div"); controls.className = "link-controls";
         for (const [label, delta] of [["↑", -1], ["↓", 1]]) {
           const move = document.createElement("button"); move.type = "button"; move.textContent = label; move.disabled = index + delta < 0 || index + delta >= links.length; move.setAttribute("aria-label", delta < 0 ? "Link nach oben verschieben" : "Link nach unten verschieben");
-          move.addEventListener("click", () => { const [entry] = links.splice(index, 1); links.splice(index + delta, 0, entry); render(); }); controls.append(move);
+          move.addEventListener("click", () => { const [entry] = links.splice(index, 1); links.splice(index + delta, 0, entry); render(); scheduleSave(); }); controls.append(move);
         }
-        const remove = document.createElement("button"); remove.type = "button"; remove.className = "link-remove"; remove.textContent = "Entfernen"; remove.addEventListener("click", () => { links.splice(index, 1); render(); }); controls.append(remove);
+        const remove = document.createElement("button"); remove.type = "button"; remove.className = "link-remove"; remove.textContent = "Entfernen"; remove.addEventListener("click", () => { links.splice(index, 1); render(); scheduleSave(); }); controls.append(remove);
         row.append(fields, controls); list.append(row);
       });
     };
@@ -66,15 +66,19 @@ const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: 
       if (links.length >= 30) { status.textContent = "Du kannst bis zu 30 Links hinzufügen."; return; }
       links.push({ id: makeId(), label: "", url: "" }); status.textContent = ""; render(); list.lastElementChild?.querySelector("input")?.focus();
     });
-    root.querySelector("[data-save-links]").addEventListener("click", async (event) => {
-      const button = event.currentTarget; button.disabled = true; status.textContent = "Wird gespeichert …";
+    let saveTimer;
+    const saveLinks = async () => {
+      status.textContent = "Wird gespeichert …";
       try {
         const response = await fetch(root.dataset.api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "custom_links_save", links }) });
         if (!response.ok) throw new Error(await response.text() || "Die Links konnten nicht gespeichert werden.");
-        const result = await response.json(); links = result.customLinks; status.textContent = "Links gespeichert. Sie erscheinen jetzt in der Team-Seitenleiste."; render();
+        status.textContent = "Links gespeichert. Sie erscheinen jetzt in der Team-Seitenleiste.";
       } catch (error) { status.textContent = error instanceof Error ? error.message : "Speichern fehlgeschlagen."; }
-      finally { button.disabled = false; }
-    });
+    };
+    const scheduleSave = () => { window.clearTimeout(saveTimer); saveTimer = window.setTimeout(() => void saveLinks(), 700); };
+    list.addEventListener("input", scheduleSave);
+    list.addEventListener("change", scheduleSave);
+    root.querySelector("[data-save-links]").addEventListener("click", () => { window.clearTimeout(saveTimer); void saveLinks(); });
     render();
   }
 </script>

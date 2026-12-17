@@ -1,0 +1,279 @@
+---
+import DashboardLayout from "../../../components/DashboardLayout.astro";
+import {
+  fetchBotRoles,
+  hasManageGuildPermission,
+  readDashboardSession,
+} from "../../../lib/server/auth.mjs";
+import { getBotGuilds, getGuildTeamProfile, getUserPreferences } from "../../../lib/server/db.mjs";
+
+export const prerender = false;
+const session = await readDashboardSession(Astro.request);
+if (!session) return Astro.redirect("/api/auth/login");
+const { guildId } = Astro.params;
+const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
+if (!/^\d{17,20}$/.test(guildId || "") || !manageableGuild || !hasManageGuildPermission(manageableGuild)) {
+  return new Response("Nur Server-Admins dürfen das Team bearbeiten.", { status: 403 });
+}
+const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
+if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
+const [profile, preferences] = await Promise.all([
+  getGuildTeamProfile(guildId),
+  getUserPreferences(session.user.id),
+]);
+let roles = [];
+try {
+  roles = await fetchBotRoles(guildId);
+} catch {
+  roles = [];
+}
+const colorOptions = [
+  { value: "", label: "Standard (Lila)" },
+  { value: "#6558c6", label: "Violett" },
+  { value: "#3b82f6", label: "Blau" },
+  { value: "#0ea5e9", label: "Himmelblau" },
+  { value: "#22c55e", label: "Grün" },
+  { value: "#eab308", label: "Gelb" },
+  { value: "#f97316", label: "Orange" },
+  { value: "#ef4444", label: "Rot" },
+  { value: "#ec4899", label: "Pink" },
+  { value: "#64748b", label: "Grau" },
+];
+const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: botGuild.icon || manageableGuild.icon };
+---
+
+<DashboardLayout user={session.user} preferences={preferences} title={`Team · ${guild.name}`}>
+  <main class="team-profile" data-team-profile data-api={`/api/dashboard/${guildId}/team`} data-profile={JSON.stringify(profile)}>
+    <a class="tp-back" href={`/dashboard/${guildId}/teamverwaltung`}>← Zur Übersicht</a>
+    <header class="tp-heading">
+      <span class="tp-heading-icon">♧</span>
+      <div>
+        <h1>Team</h1>
+        <p>Name, Teamrolle, Beschreibung und Aussehen des Team-Dashboards.</p>
+      </div>
+    </header>
+
+    <form class="tp-card" data-team-form>
+      <div class="tp-card-head"><h2>Einstellungen</h2></div>
+      <div class="tp-grid">
+        <label class="tp-field">
+          <span class="tp-label">Teamname<i class="tp-required">*</i></span>
+          <small>So heißt dein Team im Team-Dashboard.</small>
+          <input name="name" maxlength="60" placeholder="z. B. Chaos Team" value={profile.name} required />
+        </label>
+
+        <label class="tp-field">
+          <span class="tp-label">Teamrolle<i class="tp-required">*</i></span>
+          <small>Nur wer diese Rolle hat, kommt ins Team-Dashboard.</small>
+          <select name="teamRoleId">
+            <option value="">Keine Rolle gewählt</option>
+            {roles.map((role) => (
+              <option value={role.id} selected={role.id === profile.teamRoleId}>{role.name}</option>
+            ))}
+          </select>
+          <em class="tp-note">Jedes Teammitglied braucht diese Rolle und zusätzlich eine Rolle aus der Team-Laufbahn.</em>
+        </label>
+
+        <label class="tp-field" data-file-field="logo">
+          <span class="tp-label">Logo</span>
+          <small>Wird im Team-Dashboard angezeigt, z. B. in der Navigation.</small>
+          <span class="tp-file">
+            <span class="tp-file-preview" data-file-preview hidden><img alt="Logo-Vorschau" /></span>
+            <span class="tp-file-text" data-file-text>Keine Datei ausgewählt</span>
+            <span class="tp-file-action" aria-hidden="true">⤒</span>
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+          </span>
+          <em class="tp-note">Ohne Logo wird das Server-Icon verwendet.</em>
+        </label>
+
+        <label class="tp-field" data-file-field="banner">
+          <span class="tp-label">Banner</span>
+          <small>Ersetzt Logo und Teamnamen oben in der Navigation.</small>
+          <span class="tp-file">
+            <span class="tp-file-preview" data-file-preview hidden><img alt="Banner-Vorschau" /></span>
+            <span class="tp-file-text" data-file-text>Keine Datei ausgewählt</span>
+            <span class="tp-file-action" aria-hidden="true">⤒</span>
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+          </span>
+          <em class="tp-note">Ohne Banner zeigt die Navigation Logo und Teamnamen.</em>
+        </label>
+
+        <label class="tp-field" data-file-field="favicon">
+          <span class="tp-label">Favicon</span>
+          <small>Das Icon im Browser-Tab, am besten 64 × 64 Pixel.</small>
+          <span class="tp-file">
+            <span class="tp-file-preview" data-file-preview hidden><img alt="Favicon-Vorschau" /></span>
+            <span class="tp-file-text" data-file-text>Keine Datei ausgewählt</span>
+            <span class="tp-file-action" aria-hidden="true">⤒</span>
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+          </span>
+          <em class="tp-note">Ohne Favicon wird das GalaxyBot-Logo verwendet.</em>
+        </label>
+
+        <label class="tp-field">
+          <span class="tp-label">Farbe</span>
+          <small>Hauptfarbe des Team-Dashboards.</small>
+          <span class="tp-color">
+            <span class="tp-color-swatch" data-color-swatch></span>
+            <select name="color">
+              {colorOptions.map((option) => (
+                <option value={option.value} selected={option.value === profile.color}>{option.label}</option>
+              ))}
+            </select>
+          </span>
+        </label>
+
+        <label class="tp-field">
+          <span class="tp-label">Beschreibung</span>
+          <small>Ein kurzer Satz über dein Team, z. B. euer Motto.</small>
+          <textarea name="description" maxlength="255" rows="3" placeholder="Euer Motto in einem Satz …">{profile.description}</textarea>
+        </label>
+      </div>
+
+      <footer class="tp-card-foot">
+        <p class="tp-status" data-team-status data-ready="Änderungen werden automatisch gespeichert." data-saving="Wird gespeichert …" data-saved="Änderungen gespeichert." data-failed="Speichern fehlgeschlagen." data-incomplete="Bitte gib einen Teamnamen an." role="status" aria-live="polite">Änderungen werden automatisch gespeichert.</p>
+      </footer>
+    </form>
+
+    <aside class="tp-help">
+      <span class="tp-help-icon" aria-hidden="true">?</span>
+      <div>
+        <strong>So kommt dein Team ins Team-Dashboard</strong>
+        <p>Jedes Mitglied braucht die Teamrolle von oben und mindestens eine Rolle aus der Team-Laufbahn. Fehlt eine davon, gibt es keinen Zugriff, auch nicht für Server-Eigentümer oder Admins.</p>
+        <button type="button" class="tp-help-button" data-team-docs>
+          <span aria-hidden="true">▤</span> Dokumentation öffnen
+        </button>
+      </div>
+    </aside>
+  </main>
+</DashboardLayout>
+
+<script>
+  import { enableAutoSave } from "../../../lib/client/autosave.mjs";
+  const root = document.querySelector("[data-team-profile]");
+  if (root) {
+    const profile = JSON.parse(root.dataset.profile || "{}");
+    const form = root.querySelector("[data-team-form]");
+    const status = root.querySelector("[data-team-status]");
+    const swatch = root.querySelector("[data-color-swatch]");
+    const colorSelect = form.elements.namedItem("color");
+    const maxFileBytes = 1_000_000;
+
+    const updateSwatch = () => {
+      swatch.style.background = colorSelect.value || "#6558c6";
+    };
+    colorSelect.addEventListener("change", updateSwatch);
+    updateSwatch();
+
+    const readFile = (file) =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Die Datei konnte nicht gelesen werden."));
+        reader.readAsDataURL(file);
+      });
+
+    const controller = enableAutoSave(form, {
+      status,
+      save: async () => {
+        const response = await fetch(root.dataset.api, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "team_profile_save",
+            profile: {
+              ...profile,
+              name: form.elements.namedItem("name").value,
+              teamRoleId: form.elements.namedItem("teamRoleId").value,
+              color: colorSelect.value,
+              description: form.elements.namedItem("description").value,
+            },
+          }),
+        });
+        if (!response.ok) throw new Error((await response.text()) || "Die Änderungen konnten nicht gespeichert werden.");
+        const data = await response.json().catch(() => ({}));
+        if (data.profile) Object.assign(profile, data.profile);
+      },
+    });
+
+    for (const field of root.querySelectorAll("[data-file-field]")) {
+      const key = field.dataset.fileField;
+      const input = field.querySelector('input[type="file"]');
+      const text = field.querySelector("[data-file-text]");
+      const preview = field.querySelector("[data-file-preview]");
+      const image = preview.querySelector("img");
+      const showPreview = (value, label) => {
+        if (value) {
+          image.src = value;
+          preview.hidden = false;
+          text.textContent = label;
+        } else {
+          preview.hidden = true;
+          image.removeAttribute("src");
+          text.textContent = "Keine Datei ausgewählt";
+        }
+      };
+      showPreview(profile[key], "Aktuelles Bild");
+      input.addEventListener("change", (event) => {
+        const file = input.files?.[0];
+        if (!file) return;
+        if (file.size > maxFileBytes) {
+          event.stopPropagation();
+          status.textContent = "Das Bild ist zu groß (max. 1 MB).";
+          input.value = "";
+          return;
+        }
+        void (async () => {
+          try {
+            profile[key] = await readFile(file);
+            showPreview(profile[key], file.name);
+            controller.schedule();
+          } catch (error) {
+            status.textContent = error instanceof Error ? error.message : "Die Datei konnte nicht gelesen werden.";
+          }
+        })();
+      });
+    }
+
+    root.querySelector("[data-team-docs]")?.addEventListener("click", () => {
+      status.textContent = "Die Dokumentation folgt in Kürze.";
+    });
+  }
+</script>
+
+<style is:global>
+  .team-profile { max-width: 1080px; margin: 0 auto; color: #e8e7ed; }
+  .tp-back { display: inline-block; margin-bottom: 18px; color: #a7a5b1; font-size: 13px; }
+  .tp-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+  .tp-heading-icon { display: inline-flex; width: 46px; height: 46px; align-items: center; justify-content: center; border: 1px solid #4a3f8f; border-radius: 12px; color: #b7adff; background: #241f3d; font-size: 22px; }
+  .tp-heading h1 { margin: 0; font-size: 28px; }
+  .tp-heading p { margin: 4px 0 0; color: #9698a5; font-size: 13px; }
+  .tp-card { overflow: hidden; margin-bottom: 18px; border: 1px solid #30313a; border-radius: 10px; background: #15161b; }
+  .tp-card-head { padding: 18px 20px; border-bottom: 1px solid #30313a; }
+  .tp-card-head h2 { margin: 0; font-size: 17px; }
+  .tp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 44px; padding: 20px; }
+  .tp-field { display: grid; gap: 7px; color: #e3e2e8; }
+  .tp-label { font-size: 13px; font-weight: 650; }
+  .tp-required { margin-left: 3px; color: #b7adff; font-style: normal; }
+  .tp-field small { color: #9698a5; font-size: 12px; font-weight: 400; }
+  .tp-field input, .tp-field select, .tp-field textarea { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid #393a45; border-radius: 7px; color: #eee; background: #101116; font: inherit; font-size: 13px; }
+  .tp-field textarea { min-height: 78px; resize: vertical; }
+  .tp-field input:focus, .tp-field select:focus, .tp-field textarea:focus { border-color: #7868ed; outline: 2px solid #7868ed44; }
+  .tp-note { color: #8f90a0; font-size: 11.5px; font-style: italic; }
+  .tp-file { display: flex; min-height: 42px; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid #393a45; border-radius: 7px; background: #101116; cursor: pointer; }
+  .tp-file:hover { border-color: #4c4d5a; }
+  .tp-file-preview { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; overflow: hidden; border-radius: 5px; background: #1c1d24; }
+  .tp-file-preview img { width: 100%; height: 100%; object-fit: cover; }
+  .tp-file-text { flex: 1; min-width: 0; overflow: hidden; color: #a9a8b4; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .tp-file-action { color: #8f90a0; font-size: 14px; }
+  .tp-color { display: flex; align-items: center; gap: 10px; }
+  .tp-color-swatch { flex: none; width: 20px; height: 20px; border: 1px solid #ffffff22; border-radius: 5px; }
+  .tp-card-foot { padding: 14px 20px; border-top: 1px solid #30313a; }
+  .tp-status { min-height: 18px; margin: 0; color: #a4d5b1; font-size: 12px; }
+  .tp-help { display: flex; gap: 13px; padding: 18px 20px; border: 1px solid #30313a; border-radius: 10px; background: #15161b; }
+  .tp-help-icon { display: inline-flex; flex: none; width: 22px; height: 22px; align-items: center; justify-content: center; border: 1px solid #4a4b58; border-radius: 6px; color: #c6c4d2; font-size: 12px; font-weight: 700; }
+  .tp-help strong { display: block; margin-bottom: 6px; font-size: 13.5px; }
+  .tp-help p { margin: 0 0 12px; color: #a8a7b4; font-size: 12.5px; line-height: 1.55; }
+  .tp-help-button { display: inline-flex; min-height: 36px; align-items: center; gap: 8px; padding: 0 13px; border: 1px solid #695bd0; border-radius: 7px; color: #fff; background: #6558c6; font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+  @media (max-width: 760px) { .tp-grid { grid-template-columns: 1fr; } }
+</style>

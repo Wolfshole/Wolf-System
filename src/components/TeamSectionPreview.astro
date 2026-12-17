@@ -28,6 +28,8 @@ const weekDays = weekdays.map((label, index) => {
   };
 });
 const weekTitle = `${weekStart.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} – ${new Date(weekStart.getTime() + 6 * 86400000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })}`;
+const twoDigits = (value) => String(value).padStart(2, "0");
+const weekStartValue = `${weekStart.getFullYear()}-${twoDigits(weekStart.getMonth() + 1)}-${twoDigits(weekStart.getDate())}`;
 const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padStart(2, "0")}:00`);
 ---
 
@@ -40,12 +42,12 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   data-can-review-applications={String(canReviewApplications)}
   data-is-admin={String(isAdmin)}
   data-feature-enabled={String(featureEnabled)}
+  data-current-user={user.id}
 >
   {section === "meins" ? (
     <>
       <header class="preview-heading">
         <div><p class="preview-eyebrow">{guild.name} · PERSÖNLICHER BEREICH</p><h1>Meins</h1><p>Deine Team-Informationen und persönlichen Anliegen.</p></div>
-        <span class="preview-badge">Teilweise aktiv</span>
       </header>
       <div class="mine-layout">
         <div class="mine-column">
@@ -167,7 +169,6 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
     <>
       <header class="preview-heading">
         <div><p class="preview-eyebrow">{guild.name} · TEAMARBEIT</p><h1>Eingang</h1><p>Sichte eingegangene Bewerbungen und halte die Entscheidungen des Teams fest.</p></div>
-        <span class:list={["preview-badge", { "badge-disabled": !featureEnabled }]}>{featureEnabled ? "Aktiv" : "Deaktiviert"}</span>
       </header>
       {!featureEnabled ? (
         <section class="preview-card generic-empty"><span class="large-empty-icon">!</span><h2>Bewerbungs-System deaktiviert</h2><p>Ein Server-Admin kann das Modul in der Teamverwaltung wieder aktivieren.</p></section>
@@ -197,13 +198,30 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   ) : section === "kalender" ? (
     <>
       <header class="calendar-heading">
-        <div><p class="preview-eyebrow">{guild.name} · TEAMPLANUNG</p><h1>{weekTitle}</h1></div>
-        <div class="calendar-actions">{canLead ? <button type="button" class="preview-primary" data-open-workspace-form>＋ Neu</button> : null}</div>
+        <div><p class="preview-eyebrow">{guild.name} · TEAMPLANUNG</p><h1 data-calendar-title>{weekTitle}</h1></div>
+        <div class="calendar-actions">
+          {canLead ? (
+            <div class="new-menu" data-new-menu>
+              <button type="button" class="preview-primary new-menu-toggle" data-new-menu-toggle aria-haspopup="menu" aria-expanded="false">＋ Neu <span class="new-menu-caret" aria-hidden="true">⌄</span></button>
+              <div class="new-menu-list" data-new-menu-list role="menu" hidden>
+                <button type="button" role="menuitem" data-open-event><span class="new-menu-icon" aria-hidden="true">▤</span> Termin</button>
+                <button type="button" role="menuitem" data-open-todo><span class="new-menu-icon" aria-hidden="true">☑</span> Todo</button>
+              </div>
+            </div>
+          ) : null}
+        </div>
       </header>
-      <div class="calendar-toolbar"><div><button type="button" disabled>Heute</button><button type="button" disabled>‹</button><button type="button" disabled>›</button></div><div><input type="search" placeholder="Termine durchsuchen" disabled /><select disabled><option>Alle Arten</option></select><select disabled><option>Woche</option></select></div></div>
-      <section class="calendar-board" aria-label="Wochenkalender">
+      <div class="calendar-toolbar">
+        <div>
+          <button type="button" data-calendar-today>Heute</button>
+          <button type="button" data-calendar-prev aria-label="Vorherige Woche">‹</button>
+          <button type="button" data-calendar-next aria-label="Nächste Woche">›</button>
+        </div>
+        <div><input type="search" placeholder="Termine durchsuchen" disabled /><select disabled><option>Alle Arten</option></select><select disabled><option>Woche</option></select></div>
+      </div>
+      <section class="calendar-board" aria-label="Wochenkalender" data-calendar-board data-week-start={weekStartValue}>
         <div class="calendar-day-head time-head">KW</div>
-        {weekDays.map((day) => <div class:list={["calendar-day-head", { today: day.today }]}><strong>{day.day}.</strong><span>{day.label}</span></div>)}
+        {weekDays.map((day) => <div class:list={["calendar-day-head", { today: day.today }]} data-calendar-day><strong data-calendar-day-date>{day.day}.</strong><span data-calendar-day-label>{day.label}</span></div>)}
         {hours.map((hour) => (
           <>
             <div class="calendar-hour">{hour}</div>
@@ -212,6 +230,84 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
         ))}
       </section>
       <section class="preview-card workspace-list" data-workspace-list><p class="table-empty">Termine werden geladen …</p></section>
+      {canLead ? (
+        <>
+          <dialog class="entry-dialog" data-event-dialog aria-labelledby="event-dialog-title">
+            <form data-event-form>
+              <header class="entry-dialog-head">
+                <h2 id="event-dialog-title"><span class="entry-dialog-icon" aria-hidden="true">▤</span> Termin erstellen</h2>
+                <button type="button" class="dialog-close" data-close-event aria-label="Dialog schließen">×</button>
+              </header>
+              <div class="entry-dialog-body">
+                <div class="entry-grid">
+                  <label class="entry-field"><span>Titel <i>*</i></span><input name="title" placeholder="z. B. Teambesprechung" maxlength="160" required /></label>
+                  <label class="entry-field"><span>Event-Art</span><select name="eventType"><option value="meeting">Meeting</option><option value="workshop">Workshop</option><option value="turnier">Turnier</option><option value="sonstiges">Sonstiges</option></select></label>
+                </div>
+                <label class="entry-field"><span>Beschreibung</span><textarea name="body" maxlength="10000"></textarea></label>
+                <p class="entry-section"><span aria-hidden="true">◷</span> Wann</p>
+                <div class="entry-grid">
+                  <label class="entry-field"><span>Beginn <i>*</i></span><input type="date" name="startDate" required /></label>
+                  <label class="entry-field"><span>Ende <i>*</i></span><input type="date" name="endDate" required /></label>
+                </div>
+                <div class="entry-options">
+                  <label class="entry-toggle"><input type="checkbox" name="allDay" /><span class="entry-switch" aria-hidden="true"></span> Ganztägig</label>
+                  <label class="entry-toggle"><input type="checkbox" name="repeat" /><span class="entry-switch" aria-hidden="true"></span> Termin wiederholen</label>
+                </div>
+                <div class="entry-grid" data-time-fields>
+                  <label class="entry-field"><span>Von</span><input type="time" name="startTime" value="18:00" /></label>
+                  <label class="entry-field"><span>Bis</span><input type="time" name="endTime" value="19:00" /></label>
+                </div>
+                <label class="entry-field" data-repeat-fields hidden><span>Wiederholung</span><select name="repeatInterval"><option value="daily">Täglich</option><option value="weekly" selected>Wöchentlich</option><option value="monthly">Monatlich</option></select></label>
+                <p class="entry-section"><span aria-hidden="true">◉</span> Details</p>
+                <label class="entry-field"><span>Veranstaltungsort</span><input name="location" placeholder="z. B. Discord-Kanal" maxlength="160" /></label>
+                <div class="entry-grid">
+                  <label class="entry-field"><span>Leitung <i>*</i></span><select name="leadId" required></select></label>
+                  <label class="entry-field"><span>Kalender <i>*</i></span><select name="calendarId"><option value="new">Neu</option></select></label>
+                </div>
+                <label class="entry-field"><span>Teilnehmer</span><select name="participants" multiple size="4"></select></label>
+                <label class="entry-toggle entry-toggle-block"><input type="checkbox" name="notifyDiscord" /><span class="entry-switch" aria-hidden="true"></span><span class="entry-toggle-text"><strong>Auf Discord benachrichtigen</strong><small>Sende eine Nachricht auf dem Discord, um alle Teilnehmer zu informieren.</small></span></label>
+                <p class="form-status" data-event-status role="status" aria-live="polite"></p>
+              </div>
+              <footer class="entry-dialog-foot">
+                <button type="button" class="preview-secondary" data-close-event>Abbrechen</button>
+                <button type="submit" class="preview-primary">＋ Erstellen</button>
+              </footer>
+            </form>
+          </dialog>
+          <dialog class="entry-dialog" data-todo-dialog aria-labelledby="todo-dialog-title">
+            <form data-todo-form>
+              <header class="entry-dialog-head">
+                <h2 id="todo-dialog-title"><span class="entry-dialog-icon" aria-hidden="true">☑</span> Neues Todo</h2>
+                <button type="button" class="dialog-close" data-close-todo aria-label="Dialog schließen">×</button>
+              </header>
+              <div class="entry-dialog-body">
+                <div class="entry-grid">
+                  <label class="entry-field"><span>Titel <i>*</i></span><input name="title" placeholder="Was ist zu tun?" maxlength="160" required /></label>
+                  <label class="entry-field"><span>Priorität</span><select name="priority"><option value="none">Keine</option><option value="low">Niedrig</option><option value="medium">Mittel</option><option value="high">Hoch</option></select></label>
+                </div>
+                <label class="entry-field"><span>Notiz</span><textarea name="body" maxlength="10000"></textarea></label>
+                <p class="entry-section"><span aria-hidden="true">◷</span> Fälligkeit</p>
+                <label class="entry-field"><span>Fällig am <i>*</i></span><input type="date" name="dueDate" required /></label>
+                <div class="entry-options">
+                  <label class="entry-toggle"><input type="checkbox" name="allDay" checked /><span class="entry-switch" aria-hidden="true"></span> Ganztägig</label>
+                  <label class="entry-toggle"><input type="checkbox" name="repeat" /><span class="entry-switch" aria-hidden="true"></span> Wiederholen</label>
+                </div>
+                <p class="entry-section"><span aria-hidden="true">◉</span> Details</p>
+                <div class="entry-grid">
+                  <label class="entry-field"><span>Liste <i>*</i></span><input name="listName" value="Todos" maxlength="80" required /></label>
+                  <label class="entry-field"><span>Erinnerung</span><select name="reminder"><option value="none">Keine</option><option value="at-time">Zum Fälligkeitszeitpunkt</option><option value="1h">1 Stunde vorher</option><option value="1d">1 Tag vorher</option></select></label>
+                </div>
+                <p class="entry-hint">Eine neue Liste „Todos" wird angelegt.</p>
+                <p class="form-status" data-todo-status role="status" aria-live="polite"></p>
+              </div>
+              <footer class="entry-dialog-foot">
+                <button type="button" class="preview-secondary" data-close-todo>Abbrechen</button>
+                <button type="submit" class="preview-primary">＋ Erstellen</button>
+              </footer>
+            </form>
+          </dialog>
+        </>
+      ) : null}
     </>
   ) : section === "dokumente" ? (
     <>
@@ -281,6 +377,59 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
       <header class="preview-heading"><div><p class="preview-eyebrow">{guild.name} · NUTZERVERWALTUNG</p><h1>{title}</h1><p>Einträge zentral erfassen und den Bearbeitungsstand verfolgen.</p></div>{canLead ? <button type="button" class="preview-primary" data-open-workspace-form>＋ Eintrag erstellen</button> : null}</header>
       <section class="preview-card workspace-list" data-workspace-list><p class="table-empty">Einträge werden geladen …</p></section>
     </>
+  ) : section === "abwesenheiten" ? (
+    <>
+      <header class="preview-heading">
+        <div><p class="preview-eyebrow">{guild.name} · TEAM</p><h1>Abwesenheiten</h1><p>Geplante Abwesenheiten des Teams planen, prüfen und freigeben.</p></div>
+        <div class="heading-actions">
+          {featureEnabled ? <button type="button" class="preview-primary" data-open-absence>＋ Abwesenheit melden</button> : null}
+        </div>
+      </header>
+      {!featureEnabled ? (
+        <section class="preview-card generic-empty"><span class="large-empty-icon">◷</span><h2>Abwesenheits-Modul deaktiviert</h2><p>Ein Server-Admin kann das Modul in der Teamverwaltung wieder aktivieren.</p></section>
+      ) : (
+        <>
+          <div class="list-stats absence-stats">
+            <article><span>Offen</span><strong data-absence-stat="pending">0</strong></article>
+            <article><span>Genehmigt</span><strong data-absence-stat="approved">0</strong></article>
+            <article><span>Abgelehnt</span><strong data-absence-stat="rejected">0</strong></article>
+            <article><span>Heute abwesend</span><strong data-absence-stat="today">0</strong></article>
+          </div>
+          <div class="list-toolbar absence-toolbar">
+            <label class="search-preview"><span>⌕</span><input type="search" placeholder="Mitglied oder Grund suchen …" data-absence-search /></label>
+            <select aria-label="Abwesenheiten filtern" data-absence-filter>
+              <option value="all">Alle Anträge</option>
+              <option value="pending">Offen</option>
+              <option value="approved">Genehmigt</option>
+              <option value="rejected">Abgelehnt</option>
+            </select>
+          </div>
+          <section class="preview-card absence-overview" data-absence-list><p class="table-empty">Abwesenheiten werden geladen …</p></section>
+        </>
+      )}
+      {featureEnabled ? (
+        <dialog class="absence-dialog" data-absence-dialog aria-labelledby="absence-dialog-title">
+          <div class="dialog-heading">
+            <div><p class="preview-eyebrow">ABWESENHEIT</p><h2 id="absence-dialog-title">Abwesenheit melden</h2></div>
+            <button class="dialog-close" type="button" data-close-absence aria-label="Dialog schließen">×</button>
+          </div>
+          <form class="form-preview" data-absence-form>
+            <label>Zeitraum</label>
+            <div class="quick-dates">
+              <button type="button" data-absence-range="today">Heute</button>
+              <button type="button" data-absence-range="tomorrow">Morgen</button>
+              <button type="button" data-absence-range="week">Rest der Woche</button>
+              <button type="button" data-absence-range="next-week">Nächste Woche</button>
+            </div>
+            <label for="absence-start">Von</label><input id="absence-start" name="startDate" type="date" required data-absence-start />
+            <label for="absence-end">Bis</label><input id="absence-end" name="endDate" type="date" required data-absence-end />
+            <label for="absence-reason">Grund</label><textarea id="absence-reason" name="reason" minlength="3" maxlength="255" placeholder="Schreibe eine kurze Notiz …" required></textarea>
+            <div class="dialog-actions"><button type="button" class="preview-secondary" data-close-absence>Abbrechen</button><button type="submit" class="preview-primary">Abwesenheit einreichen</button></div>
+            <p class="form-status" data-absence-status role="status" aria-live="polite"></p>
+          </form>
+        </dialog>
+      ) : null}
+    </>
   ) : (
     <>
       <header class="preview-heading">
@@ -334,7 +483,7 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   const isAdmin = page?.dataset.isAdmin === "true";
   const featureEnabled = page?.dataset.featureEnabled === "true";
 
-  if (page && api && (section === "meins" || section === "posteingang" || section === "kummerkasten" || section === "nachrichten" || section === "kalender" || section === "dokumente" || section === "team" || section === "tickets" || section === "nutzerliste" || section === "faelle" || section === "widersprueche" || section === "meldungen" ||
+  if (page && api && (section === "meins" || section === "posteingang" || section === "kummerkasten" || section === "nachrichten" || section === "kalender" || section === "dokumente" || section === "team" || section === "tickets" || section === "nutzerliste" || section === "faelle" || section === "widersprueche" || section === "meldungen" || section === "abwesenheiten" ||
     (section === "ausschreibungen" && featureEnabled) ||
     (section === "eingang" && canReviewApplications && featureEnabled))) {
     const request = async (action, payload) => {
@@ -361,6 +510,26 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
       const element = document.createElement(tag);
       if (className) element.className = className;
       element.textContent = text;
+      return element;
+    };
+
+    const allowedPostTags = new Set(["B", "STRONG", "I", "EM", "U", "S", "STRIKE", "BR", "P", "DIV", "SPAN", "UL", "OL", "LI", "BLOCKQUOTE", "A"]);
+    const createRich = (tag, className, html) => {
+      const element = createText(tag, className, "");
+      const template = document.createElement("template");
+      template.innerHTML = String(html ?? "");
+      template.content.querySelectorAll("*").forEach((node) => {
+        if (!allowedPostTags.has(node.tagName)) {
+          node.replaceWith(...node.childNodes);
+          return;
+        }
+        [...node.attributes].forEach((attribute) => node.removeAttribute(attribute.name));
+        if (node.tagName === "A") {
+          node.setAttribute("target", "_blank");
+          node.setAttribute("rel", "noreferrer");
+        }
+      });
+      element.append(template.content);
       return element;
     };
 
@@ -634,20 +803,26 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
         const itemType = typeBySection[section];
         const list = page.querySelector("[data-workspace-list]");
         if (list) {
-          const visible = items.filter((item) => item.item_type === itemType);
+          const visible = items.filter((item) => item.item_type === itemType || (section === "kalender" && item.item_type === "todo"));
           const openCount = visible.filter((item) => !["resolved", "published", "cancelled"].includes(item.status)).length;
           const total = page.querySelector("[data-workspace-total]"); if (total) total.textContent = String(visible.length);
           const open = page.querySelector("[data-workspace-open]"); if (open) open.textContent = String(openCount);
           const done = page.querySelector("[data-workspace-done]"); if (done) done.textContent = String(visible.length - openCount);
           list.replaceChildren();
           if (!visible.length) list.append(createText("p", "table-empty", section === "kummerkasten" || section === "posteingang" ? "Noch keine Anliegen vorhanden." : section === "nachrichten" ? "Noch keine Nachrichten veröffentlicht." : section === "kalender" ? "Noch keine Termine geplant." : section === "dokumente" ? "Noch keine Dokumente erstellt." : "Noch keine Einträge vorhanden."));
-          for (const item of visible) {
+          const buildWorkspaceRow = (item) => {
             const row = createText("article", "absence-request workspace-item");
             const details = createText("div", "absence-request-details");
             const author = item.item_type === "complaint" ? (item.is_anonymous ? "Anonym" : (data.guildMembers || []).find((member) => member.userId === item.created_by)?.username || "Teammitglied") : item.item_type === "post" ? (data.guildMembers || []).find((member) => member.userId === item.created_by)?.username || "Teamleitung" : "";
-            details.append(createText("strong", "", [author, item.title].filter(Boolean).join(" · ")));
-            if (item.start_at) details.append(createText("small", "", `${new Date(item.start_at).toLocaleString("de-DE")} – ${new Date(item.end_at).toLocaleString("de-DE")}`));
-            details.append(createText("p", "", item.body || ""));
+            const priorityLabels = { low: "Niedrig", medium: "Mittel", high: "Hoch" };
+            const itemTitle = item.item_type === "todo" ? `☑ ${item.title}` : item.title;
+            details.append(createText("strong", "", [author, itemTitle].filter(Boolean).join(" · ")));
+            if (item.start_at) {
+              const startText = new Date(item.start_at).toLocaleString("de-DE");
+              details.append(createText("small", "", item.end_at ? `${startText} – ${new Date(item.end_at).toLocaleString("de-DE")}` : `${item.item_type === "todo" ? "Fällig: " : ""}${startText}`));
+            }
+            if (item.item_type === "todo" && priorityLabels[item.metadata?.priority]) details.append(createText("small", "", `Priorität ${priorityLabels[item.metadata.priority]}${item.metadata?.listName ? ` · Liste ${item.metadata.listName}` : ""}`));
+            details.append(item.item_type === "post" ? createRich("p", "workspace-item-body", item.body || "") : createText("p", "", item.body || ""));
             row.append(details, createText("span", `request-status status-${item.status}`, item.status));
             if (canLead) {
               const actions = createText("div", "inbox-request-actions");
@@ -659,7 +834,24 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
               deleteButton.onclick = async () => { if (confirm("Diesen Eintrag löschen?")) { await request("workspace_delete", { itemId: item.workspace_item_id }); await loadAndRender(); } };
               actions.append(stateButton, deleteButton); row.append(actions);
             }
-            list.append(row);
+            return row;
+          };
+          if (section === "nachrichten" && visible.length) {
+            const groups = [
+              { key: "team", label: "Team", items: visible.filter((item) => (item.metadata?.audience || "team") !== "external") },
+              { key: "external", label: "Nicht-Team", items: visible.filter((item) => (item.metadata?.audience || "team") === "external") },
+            ];
+            for (const group of groups) {
+              if (!group.items.length) continue;
+              const groupNode = createText("section", `workspace-group workspace-group-${group.key}`, "");
+              groupNode.append(createText("h3", "workspace-group-title", group.label));
+              const groupList = createText("div", "workspace-group-list", "");
+              group.items.forEach((item) => groupList.append(buildWorkspaceRow(item)));
+              groupNode.append(groupList);
+              list.append(groupNode);
+            }
+          } else {
+            for (const item of visible) list.append(buildWorkspaceRow(item));
           }
           if (section === "faelle") {
             const caseActivity = data.caseActivity || data.activity || [];
@@ -701,6 +893,140 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
               details.append(createText("strong", "", `Meldung · ${data.guildMembers?.find((member) => member.userId === report.target_id)?.username || report.target_id || "Nutzer"}`), createText("small", "", `Gemeldet von ${data.guildMembers?.find((member) => member.userId === report.moderator_id)?.username || report.moderator_id} · ${formatDate(report.created_at)}`), createText("p", "", report.reason || "Kein Grund hinterlegt"));
               row.append(details); list.prepend(row);
             }
+          }
+        }
+        if (section === "kalender") {
+          const eventDialog = page.querySelector("[data-event-dialog]");
+          const todoDialog = page.querySelector("[data-todo-dialog]");
+          const menuToggle = page.querySelector("[data-new-menu-toggle]");
+          const menuList = page.querySelector("[data-new-menu-list]");
+          const members = data.guildMembers || [];
+          const currentUserId = page.dataset.currentUser || "";
+
+          const fillMemberSelect = (select) => {
+            if (!select) return;
+            const previous = new Set(Array.from(select.selectedOptions).map((option) => option.value));
+            select.replaceChildren();
+            for (const member of members) select.append(new Option(member.nickname || member.username, member.userId));
+            Array.from(select.options).forEach((option) => { option.selected = previous.has(option.value); });
+          };
+          fillMemberSelect(eventDialog?.querySelector('select[name="leadId"]'));
+          fillMemberSelect(eventDialog?.querySelector('select[name="participants"]'));
+
+          const syncRepeatTime = () => {
+            if (!eventDialog) return;
+            eventDialog.querySelector("[data-time-fields]").hidden = eventDialog.querySelector('input[name="allDay"]').checked;
+            eventDialog.querySelector("[data-repeat-fields]").hidden = !eventDialog.querySelector('input[name="repeat"]').checked;
+          };
+          eventDialog?.querySelectorAll('input[name="allDay"], input[name="repeat"]').forEach((input) => { input.onchange = syncRepeatTime; });
+          eventDialog?.querySelectorAll("[data-close-event]").forEach((button) => { button.onclick = () => eventDialog.close(); });
+          todoDialog?.querySelectorAll("[data-close-todo]").forEach((button) => { button.onclick = () => todoDialog.close(); });
+
+          const closeMenu = () => { if (menuList && menuToggle) { menuList.hidden = true; menuToggle.setAttribute("aria-expanded", "false"); } };
+          const openEventDialog = () => {
+            if (!eventDialog) return;
+            const form = eventDialog.querySelector("[data-event-form]");
+            form.reset();
+            const today = localDate(new Date());
+            form.elements.startDate.value = today;
+            form.elements.endDate.value = today;
+            if (currentUserId) form.elements.leadId.value = currentUserId;
+            eventDialog.querySelector("[data-event-status]").textContent = "";
+            syncRepeatTime();
+            eventDialog.showModal();
+          };
+          const openTodoDialog = () => {
+            if (!todoDialog) return;
+            const form = todoDialog.querySelector("[data-todo-form]");
+            form.reset();
+            form.elements.dueDate.value = localDate(new Date());
+            todoDialog.querySelector("[data-todo-status]").textContent = "";
+            todoDialog.showModal();
+          };
+
+          if (menuToggle && menuList) {
+            menuToggle.onclick = (event) => {
+              event.stopPropagation();
+              const willOpen = menuList.hidden;
+              menuList.hidden = !willOpen;
+              menuToggle.setAttribute("aria-expanded", String(willOpen));
+            };
+            menuList.querySelector("[data-open-event]").onclick = () => { closeMenu(); openEventDialog(); };
+            menuList.querySelector("[data-open-todo]").onclick = () => { closeMenu(); openTodoDialog(); };
+            if (!page.dataset.menuBound) {
+              page.dataset.menuBound = "true";
+              document.addEventListener("click", (event) => {
+                if (!menuList.hidden && !menuList.contains(event.target) && event.target !== menuToggle) closeMenu();
+              });
+            }
+          }
+
+          const eventForm = eventDialog?.querySelector("[data-event-form]");
+          if (eventForm) {
+            eventForm.onsubmit = async (event) => {
+              event.preventDefault();
+              const status = eventDialog.querySelector("[data-event-status]");
+              status.textContent = "";
+              const values = new FormData(eventForm);
+              const startDate = values.get("startDate");
+              const endDate = values.get("endDate");
+              if (!startDate || !endDate) { status.textContent = "Bitte wähle Beginn und Ende."; return; }
+              if (endDate < startDate) { status.textContent = "Das Ende darf nicht vor dem Beginn liegen."; return; }
+              const allDay = values.get("allDay") === "on";
+              const startAt = allDay ? `${startDate}T00:00` : `${startDate}T${values.get("startTime") || "00:00"}`;
+              const endAt = allDay ? `${endDate}T23:59` : `${endDate}T${values.get("endTime") || "23:59"}`;
+              const submit = eventForm.querySelector('button[type="submit"]');
+              submit.disabled = true;
+              try {
+                await request("workspace_create", {
+                  itemType: "calendar", title: values.get("title"), body: values.get("body"), startAt, endAt,
+                  metadata: {
+                    eventType: values.get("eventType"), allDay, location: values.get("location"),
+                    leadId: values.get("leadId"), participants: values.getAll("participants"),
+                    calendarId: values.get("calendarId"), repeat: values.get("repeat") === "on",
+                    repeatInterval: values.get("repeatInterval"), notifyDiscord: values.get("notifyDiscord") === "on",
+                  },
+                });
+                eventDialog.close();
+                await loadAndRender();
+                document.dispatchEvent(new CustomEvent("wolf:saved"));
+              } catch (error) {
+                status.textContent = error instanceof Error ? error.message : "Der Termin konnte nicht gespeichert werden.";
+              } finally {
+                submit.disabled = false;
+              }
+            };
+          }
+
+          const todoForm = todoDialog?.querySelector("[data-todo-form]");
+          if (todoForm) {
+            todoForm.onsubmit = async (event) => {
+              event.preventDefault();
+              const status = todoDialog.querySelector("[data-todo-status]");
+              status.textContent = "";
+              const values = new FormData(todoForm);
+              const dueDate = values.get("dueDate");
+              const submit = todoForm.querySelector('button[type="submit"]');
+              submit.disabled = true;
+              try {
+                await request("workspace_create", {
+                  itemType: "todo", title: values.get("title"), body: values.get("body"),
+                  startAt: dueDate ? `${dueDate}T00:00` : "",
+                  metadata: {
+                    priority: values.get("priority"), listName: values.get("listName"),
+                    allDay: values.get("allDay") === "on", repeat: values.get("repeat") === "on",
+                    reminder: values.get("reminder"),
+                  },
+                });
+                todoDialog.close();
+                await loadAndRender();
+                document.dispatchEvent(new CustomEvent("wolf:saved"));
+              } catch (error) {
+                status.textContent = error instanceof Error ? error.message : "Das Todo konnte nicht gespeichert werden.";
+              } finally {
+                submit.disabled = false;
+              }
+            };
           }
         }
         const membersList = page.querySelector("[data-member-list]");
@@ -762,27 +1088,68 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
         }
         const openButton = page.querySelector("[data-open-workspace-form]");
         if (openButton && canLead) {
+          const dialogLabels = {
+            post: { title: "Neue Nachricht", submit: "Veröffentlichen" },
+            document: { title: "Neues Dokument", submit: "Veröffentlichen" },
+            case: { title: "Neuer Fall", submit: "Erstellen" },
+            appeal: { title: "Neuer Widerspruch", submit: "Erstellen" },
+            report: { title: "Neue Meldung", submit: "Erstellen" },
+          }[itemType] || { title: "Neuer Eintrag", submit: "Speichern" };
           openButton.onclick = () => {
-            const old = page.querySelector("[data-workspace-create-form]");
-            if (old) { old.remove(); return; }
-            const form = document.createElement("form"); form.className = "preview-card form-preview workspace-create-form"; form.dataset.workspaceCreateForm = "";
-            const titleInput = document.createElement("input"); titleInput.name = "title"; titleInput.placeholder = "Titel"; titleInput.maxLength = 160; titleInput.required = true;
-            const bodyInput = document.createElement("textarea"); bodyInput.name = "body"; bodyInput.placeholder = "Beschreibung"; bodyInput.maxLength = 10000;
-            form.append(createText("label", "", "Titel"), titleInput);
+            page.querySelector("[data-workspace-create-dialog]")?.remove();
+            const dialog = document.createElement("dialog");
+            dialog.className = "workspace-dialog";
+            dialog.dataset.workspaceCreateDialog = "";
+            dialog.setAttribute("aria-labelledby", "workspace-create-title");
+            const form = document.createElement("form");
+            const head = createText("header", "workspace-dialog-head", "");
+            const heading = createText("h2", "", dialogLabels.title);
+            heading.id = "workspace-create-title";
+            heading.prepend(createText("span", "workspace-dialog-icon", "▤"));
+            const closeButton = createText("button", "workspace-dialog-close", "×");
+            closeButton.type = "button";
+            closeButton.setAttribute("aria-label", "Dialog schließen");
+            closeButton.addEventListener("click", () => dialog.close());
+            head.append(heading, closeButton);
+            const body = createText("div", "workspace-dialog-body", "");
+            const titleField = createText("label", "workspace-dialog-field", "");
+            const titleLabel = createText("span", "", "Titel");
+            titleLabel.append(createText("i", "", "*"));
+            const titleInput = document.createElement("input");
+            titleInput.name = "title"; titleInput.placeholder = "Titel"; titleInput.maxLength = 160; titleInput.required = true;
+            titleField.append(titleLabel, titleInput);
+            body.append(titleField);
             if (section === "kalender") {
               const start = document.createElement("input"); start.type = "datetime-local"; start.name = "startAt"; start.required = true;
               const end = document.createElement("input"); end.type = "datetime-local"; end.name = "endAt"; end.required = true;
-              form.append(createText("label", "", "Beginn"), start, createText("label", "", "Ende"), end);
+              const startField = createText("label", "workspace-dialog-field", "");
+              startField.append(createText("span", "", "Beginn"), start);
+              const endField = createText("label", "workspace-dialog-field", "");
+              endField.append(createText("span", "", "Ende"), end);
+              body.append(startField, endField);
             }
-            form.append(createText("label", "", "Details"), bodyInput);
-            const submit = createText("button", "preview-primary", "Speichern"); submit.type = "submit";
+            const detailsField = createText("label", "workspace-dialog-field", "");
+            const bodyInput = document.createElement("textarea"); bodyInput.name = "body"; bodyInput.placeholder = "Details"; bodyInput.maxLength = 10000;
+            detailsField.append(createText("span", "", "Details"), bodyInput);
             const output = createText("p", "form-status", ""); output.setAttribute("role", "status");
-            form.append(submit, output); page.querySelector(".preview-heading, .calendar-heading")?.after(form);
+            body.append(detailsField, output);
+            const foot = createText("footer", "workspace-dialog-foot", "");
+            const cancelButton = createText("button", "preview-secondary", "Abbrechen"); cancelButton.type = "button";
+            cancelButton.addEventListener("click", () => dialog.close());
+            const submit = createText("button", "preview-primary", dialogLabels.submit); submit.type = "submit";
+            foot.append(cancelButton, submit);
+            form.append(head, body, foot);
+            dialog.append(form);
             form.onsubmit = async (event) => {
-              event.preventDefault(); const values = new FormData(form); output.textContent = "";
-              try { await request("workspace_create", { itemType, title: values.get("title"), body: values.get("body"), startAt: values.get("startAt"), endAt: values.get("endAt") }); await loadAndRender(); form.remove(); }
-              catch (error) { output.textContent = error.message; }
+              event.preventDefault(); const values = new FormData(form); output.textContent = ""; submit.disabled = true;
+              try { await request("workspace_create", { itemType, title: values.get("title"), body: values.get("body"), startAt: values.get("startAt"), endAt: values.get("endAt") }); dialog.close(); await loadAndRender(); }
+              catch (error) { output.textContent = error.message; submit.disabled = false; }
             };
+            dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+            dialog.addEventListener("close", () => dialog.remove());
+            document.body.append(dialog);
+            dialog.showModal();
+            titleInput.focus();
           };
         }
       } else if (section === "posteingang") {
@@ -896,6 +1263,77 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
           }
           list.append(row);
         }
+      } else if (section === "abwesenheiten") {
+        const list = page.querySelector("[data-absence-list]");
+        if (!list) return data;
+        const search = page.querySelector("[data-absence-search]");
+        const filter = page.querySelector("[data-absence-filter]");
+        const statusLabels = { pending: "Offen", approved: "Genehmigt", rejected: "Abgelehnt" };
+        const today = localDate(new Date());
+        page.querySelector('[data-absence-stat="pending"]').textContent = String(requests.filter((entry) => entry.status === "pending").length);
+        page.querySelector('[data-absence-stat="approved"]').textContent = String(requests.filter((entry) => entry.status === "approved").length);
+        page.querySelector('[data-absence-stat="rejected"]').textContent = String(requests.filter((entry) => entry.status === "rejected").length);
+        page.querySelector('[data-absence-stat="today"]').textContent = String(requests.filter((entry) => entry.status === "approved" && entry.start_date <= today && entry.end_date >= today).length);
+        const renderAbsences = () => {
+          const query = search.value.trim().toLocaleLowerCase("de");
+          const filtered = requests.filter((entry) => {
+            const text = `${entry.username || entry.user_id} ${entry.reason || ""}`.toLocaleLowerCase("de");
+            return (filter.value === "all" || entry.status === filter.value) && text.includes(query);
+          });
+          list.replaceChildren();
+          if (!filtered.length) {
+            list.append(createText("p", "table-empty", requests.length ? "Keine Abwesenheiten entsprechen diesem Filter." : "Es sind noch keine Abwesenheiten eingetragen."));
+            return;
+          }
+          for (const absence of filtered) {
+            const item = createText("article", "absence-entry");
+            const identity = createText("div", "absence-identity");
+            const avatar = document.createElement("img");
+            avatar.alt = "";
+            avatar.loading = "lazy";
+            avatar.className = "absence-avatar";
+            avatar.src = absence.avatar
+              ? `https://cdn.discordapp.com/avatars/${absence.user_id}/${absence.avatar}.png?size=64`
+              : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(absence.user_id) >> 22n) % 6}.png`;
+            const who = createText("div", "absence-who");
+            who.append(
+              createText("strong", "", absence.username || absence.user_id),
+              createText("span", "", `${formatDate(absence.start_date)} – ${formatDate(absence.end_date)}`),
+            );
+            identity.append(avatar, who);
+            const body = createText("div", "absence-body");
+            body.append(createText("p", "absence-reason", absence.reason));
+            if (absence.review_note) body.append(createText("small", "review-note", `Rückmeldung: ${absence.review_note}`));
+            item.append(identity, body, createText(
+              "span",
+              `request-status status-${absence.status}`,
+              statusLabels[absence.status] || absence.status,
+            ));
+            if (canLead && absence.status === "pending") {
+              const actions = createText("div", "absence-actions");
+              for (const [label, nextStatus] of [["Genehmigen", "approved"], ["Ablehnen", "rejected"]]) {
+                const button = createText("button", nextStatus === "approved" ? "preview-primary" : "preview-secondary", label);
+                button.type = "button";
+                button.addEventListener("click", async () => {
+                  button.disabled = true;
+                  try {
+                    await request("absence_review", { requestId: absence.request_id, status: nextStatus, note: "" });
+                    await loadAndRender();
+                  } catch (error) {
+                    window.alert(error instanceof Error ? error.message : "Die Entscheidung konnte nicht gespeichert werden.");
+                    button.disabled = false;
+                  }
+                });
+                actions.append(button);
+              }
+              item.append(actions);
+            }
+            list.append(item);
+          }
+        };
+        search.oninput = renderAbsences;
+        filter.onchange = renderAbsences;
+        renderAbsences();
       } else {
         const list = page.querySelector("[data-application-list]");
         if (!list) return data;
@@ -1146,49 +1584,62 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
       });
     }
 
-    if (section === "meins") {
+    if (section === "meins" || section === "abwesenheiten") {
       const form = page.querySelector("[data-absence-form]");
-      const startInput = form.querySelector("[data-absence-start]");
-      const endInput = form.querySelector("[data-absence-end]");
-      const status = page.querySelector("[data-absence-status]");
-      form.querySelectorAll("[data-absence-range]").forEach((button) => {
-        button.addEventListener("click", () => {
-          const today = new Date();
-          today.setHours(0, 0, 0, 0);
-          let start = new Date(today);
-          let end = new Date(today);
-          const range = button.getAttribute("data-absence-range");
-          if (range === "tomorrow") {
-            start.setDate(start.getDate() + 1);
-            end = new Date(start);
-          } else if (range === "week" || range === "next-week") {
-            const mondayOffset = (today.getDay() + 6) % 7;
-            start.setDate(today.getDate() - mondayOffset + (range === "next-week" ? 7 : 0));
-            end = new Date(start);
-            end.setDate(start.getDate() + 6);
-            if (range === "week" && start < today) start = new Date(today);
-          }
-          startInput.value = localDate(start);
-          endInput.value = localDate(end);
-        });
-      });
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        status.textContent = "";
-        const formData = new FormData(form);
-        try {
-          await request("absence_request", {
-            startDate: formData.get("startDate"),
-            endDate: formData.get("endDate"),
-            reason: formData.get("reason"),
+      const absenceDialog = page.querySelector("[data-absence-dialog]");
+      if (form) {
+        const startInput = form.querySelector("[data-absence-start]");
+        const endInput = form.querySelector("[data-absence-end]");
+        const status = page.querySelector("[data-absence-status]");
+        form.querySelectorAll("[data-absence-range]").forEach((button) => {
+          button.addEventListener("click", () => {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            let start = new Date(today);
+            let end = new Date(today);
+            const range = button.getAttribute("data-absence-range");
+            if (range === "tomorrow") {
+              start.setDate(start.getDate() + 1);
+              end = new Date(start);
+            } else if (range === "week" || range === "next-week") {
+              const mondayOffset = (today.getDay() + 6) % 7;
+              start.setDate(today.getDate() - mondayOffset + (range === "next-week" ? 7 : 0));
+              end = new Date(start);
+              end.setDate(start.getDate() + 6);
+              if (range === "week" && start < today) start = new Date(today);
+            }
+            startInput.value = localDate(start);
+            endInput.value = localDate(end);
           });
-          form.reset();
-          status.textContent = "Dein Abwesenheitsantrag wurde an die Teamleitung gesendet.";
-          await loadAndRender();
-        } catch (error) {
-          status.textContent = error.message;
-        }
-      });
+        });
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          status.textContent = "";
+          const formData = new FormData(form);
+          try {
+            await request("absence_request", {
+              startDate: formData.get("startDate"),
+              endDate: formData.get("endDate"),
+              reason: formData.get("reason"),
+            });
+            form.reset();
+            status.textContent = "Dein Abwesenheitsantrag wurde an die Teamleitung gesendet.";
+            if (absenceDialog?.open) absenceDialog.close();
+            await loadAndRender();
+          } catch (error) {
+            status.textContent = error.message;
+          }
+        });
+      }
+      if (absenceDialog) {
+        page.querySelector("[data-open-absence]")?.addEventListener("click", () => absenceDialog.showModal());
+        absenceDialog.querySelectorAll("[data-close-absence]").forEach((button) => {
+          button.addEventListener("click", () => absenceDialog.close());
+        });
+        absenceDialog.addEventListener("click", (event) => {
+          if (event.target === absenceDialog) absenceDialog.close();
+        });
+      }
     }
 
     loadAndRender().catch((error) => {
@@ -1196,7 +1647,9 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
         ? "[data-absence-status]"
         : section === "posteingang"
           ? "[data-inbox-list]"
-          : section === "ausschreibungen" ? "[data-position-list]" : "[data-application-list]";
+          : section === "abwesenheiten"
+            ? "[data-absence-list]"
+            : section === "ausschreibungen" ? "[data-position-list]" : "[data-application-list]";
       const target = page.querySelector(targetSelector);
       if (!target) return;
       const message = error instanceof Error ? error.message : "Die Daten konnten nicht geladen werden.";
@@ -1214,12 +1667,71 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   }
 </script>
 
+<script>
+  const calendarBoard = document.querySelector("[data-calendar-board]");
+  if (calendarBoard) {
+    const calendarTitle = document.querySelector("[data-calendar-title]");
+    const dayHeads = Array.from(calendarBoard.querySelectorAll("[data-calendar-day]"));
+    const weekdayLabels = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+    const pad = (value) => String(value).padStart(2, "0");
+
+    const startOfWeek = (date) => {
+      const start = new Date(date);
+      start.setHours(0, 0, 0, 0);
+      start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+      return start;
+    };
+
+    const storedStart = (calendarBoard.dataset.weekStart || "").split("-").map(Number);
+    let weekStart = storedStart.length === 3 && storedStart.every(Number.isFinite)
+      ? new Date(storedStart[0], storedStart[1] - 1, storedStart[2])
+      : startOfWeek(new Date());
+
+    const render = () => {
+      const weekEnd = new Date(weekStart.getTime() + 6 * 86400000);
+      if (calendarTitle) {
+        calendarTitle.textContent = `${pad(weekStart.getDate())}.${pad(weekStart.getMonth() + 1)}. – ${pad(weekEnd.getDate())}.${pad(weekEnd.getMonth() + 1)}.${weekEnd.getFullYear()}`;
+      }
+      const todayKey = new Date().toDateString();
+      dayHeads.forEach((head, index) => {
+        const date = new Date(weekStart.getTime() + index * 86400000);
+        const dateLabel = head.querySelector("[data-calendar-day-date]");
+        const weekdayLabel = head.querySelector("[data-calendar-day-label]");
+        if (dateLabel) dateLabel.textContent = `${pad(date.getDate())}.`;
+        if (weekdayLabel) weekdayLabel.textContent = weekdayLabels[index];
+        head.classList.toggle("today", date.toDateString() === todayKey);
+      });
+    };
+
+    document.querySelector("[data-calendar-prev]")?.addEventListener("click", () => {
+      weekStart = new Date(weekStart.getTime() - 7 * 86400000);
+      render();
+    });
+    document.querySelector("[data-calendar-next]")?.addEventListener("click", () => {
+      weekStart = new Date(weekStart.getTime() + 7 * 86400000);
+      render();
+    });
+    document.querySelector("[data-calendar-today]")?.addEventListener("click", () => {
+      weekStart = startOfWeek(new Date());
+      render();
+    });
+    render();
+  }
+</script>
+
 <style>
   :global(.workspace-item), :global(.ticket-row) { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 10px; padding: 16px; border: 1px solid #ffffff14; border-radius: 9px; background: linear-gradient(140deg, #191a22, #15161c); }
   :global(.workspace-item .absence-request-details), :global(.ticket-row .absence-request-details) { display: grid; min-width: 0; gap: 7px; }
   :global(.workspace-item .absence-request-details strong), :global(.ticket-row .absence-request-details strong) { color: #ecebf2; font-size: 13px; }
   :global(.workspace-item .absence-request-details small), :global(.ticket-row .absence-request-details small) { color: #9093a0; font-size: 10px; }
   :global(.workspace-item .absence-request-details p), :global(.ticket-row .absence-request-details p) { margin: 0; color: #b1b2bd; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+  :global(.workspace-item-body ul), :global(.workspace-item-body ol) { margin: 4px 0; padding-left: 20px; }
+  :global(.workspace-item-body blockquote) { margin: 4px 0; padding-left: 10px; border-left: 3px solid #4a4658; }
+  :global(.workspace-group) { display: grid; }
+  :global(.workspace-group + .workspace-group) { margin-top: 6px; }
+  :global(.workspace-group-title) { display: flex; align-items: center; gap: 8px; margin: 16px 10px 4px; color: #a9a6b8; font-size: 10px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+  :global(.workspace-group-title::before) { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #6d5cd8; }
+  :global(.workspace-group-external .workspace-group-title::before) { background: #e8b34f; }
   :global(.ticket-open-link) { width: fit-content; color: #aa9fff; font-size: 11px; font-weight: 650; text-decoration: none; }
   :global(.ticket-open-link:hover) { color: #c6bdff; text-decoration: underline; }
   :global(.ticket-assignment) { min-width: 210px; min-height: 38px; padding: 7px 10px; border: 1px solid #ffffff1a; border-radius: 7px; color: #e3e2e9; background: #101116; font: inherit; font-size: 11px; }
@@ -1293,22 +1805,38 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   :global(.document-back-link) { display: inline-flex; width: fit-content; align-items: center; gap: 8px; margin: 0 0 -7px; color: #a9a4c7; font-size: 11px; font-weight: 600; text-decoration: none; transition: color .16s ease; }
   :global(.document-back-link:hover) { color: #b7adff; }
   :global(.document-back-link span) { display: grid; width: 25px; height: 25px; place-items: center; border: 1px solid #ffffff18; border-radius: 7px; background: #191a21; font-size: 15px; }
-  :global(.workspace-create-form) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 12px; padding: 20px; border: 1px solid #ffffff16; border-radius: 11px; background: linear-gradient(145deg, #171820, #13141a); box-shadow: 0 12px 30px #00000018; }
-  :global(.workspace-create-form label) { grid-column: 1 / -1; margin: 0 0 -8px; color: #c9c8d2; font-size: 11px; font-weight: 650; }
-  :global(.workspace-create-form input), :global(.workspace-create-form textarea) { width: 100%; min-width: 0; min-height: 39px; padding: 10px 12px; border: 1px solid #ffffff1c; border-radius: 7px; outline: none; color: #e8e7ee; background: #101116; font: inherit; font-size: 12px; transition: border-color .16s ease, box-shadow .16s ease; }
-  :global(.workspace-create-form input:focus), :global(.workspace-create-form textarea:focus) { border-color: #796af0; box-shadow: 0 0 0 3px #796af022; }
-  :global(.workspace-create-form textarea) { grid-column: 1 / -1; min-height: 95px; resize: vertical; }
-  :global(.workspace-create-form button) { grid-column: 1 / -1; justify-self: end; min-width: 132px; min-height: 38px; padding: 0 15px; border: 1px solid #796bea; border-radius: 8px; color: #fff; background: linear-gradient(135deg, #7062e4, #5e51cc); font: inherit; font-size: 12px; font-weight: 700; box-shadow: 0 5px 14px #5949c52b; cursor: pointer; transition: transform .15s ease, box-shadow .15s ease, filter .15s ease; }
-  :global(.workspace-create-form button:hover) { transform: translateY(-1px); filter: brightness(1.08); box-shadow: 0 7px 18px #5949c544; }
-  :global(.workspace-create-form button:disabled) { opacity: .65; cursor: wait; }
-  :global(.workspace-create-form .form-status) { grid-column: 1 / -1; }
+  :global(.workspace-dialog) { width: min(640px, calc(100vw - 28px)); max-height: min(92vh, 880px); padding: 0; border: 1px solid #343141; border-radius: 14px; color: #e7e6ea; background: #15161e; box-shadow: 0 24px 80px #0009; }
+  :global(.workspace-dialog::backdrop) { background: #07080bb8; backdrop-filter: blur(5px); }
+  :global(.workspace-dialog-head) { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 22px; border-bottom: 1px solid #ffffff14; }
+  :global(.workspace-dialog-head h2) { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; letter-spacing: -.02em; }
+  :global(.workspace-dialog-icon) { color: #a99af7; font-size: 16px; }
+  :global(.workspace-dialog-close) { width: 28px; height: 28px; border: 1px solid #ffffff20; border-radius: 6px; color: #d4d3dc; background: #20212a; font-size: 18px; cursor: pointer; }
+  :global(.workspace-dialog-close:hover) { color: #fff; background: #2a2b36; }
+  :global(.workspace-dialog-body) { display: grid; gap: 14px; max-height: calc(92vh - 148px); padding: 20px 22px; overflow-y: auto; }
+  :global(.workspace-dialog-field) { display: grid; gap: 7px; min-width: 0; }
+  :global(.workspace-dialog-field > span) { color: #c7c7d0; font-size: 12px; font-weight: 650; }
+  :global(.workspace-dialog-field > span i) { color: #f26d6d; font-style: normal; }
+  :global(.workspace-dialog-field input), :global(.workspace-dialog-field textarea) { width: 100%; min-height: 38px; padding: 9px 11px; border: 1px solid #ffffff1c; border-radius: 8px; outline: none; color: #e8e7ee; background: #101116; font: inherit; font-size: 12px; transition: border-color .16s ease, box-shadow .16s ease; }
+  :global(.workspace-dialog-field input:focus), :global(.workspace-dialog-field textarea:focus) { border-color: #796af0; box-shadow: 0 0 0 3px #796af022; }
+  :global(.workspace-dialog-field textarea) { min-height: 120px; resize: vertical; }
+  :global(.workspace-dialog .form-status) { margin: 0; color: #f2a1a1; font-size: 11px; }
+  :global(.workspace-dialog-foot) { display: flex; justify-content: flex-end; gap: 9px; padding: 15px 22px; border-top: 1px solid #ffffff14; }
+  :global(.workspace-dialog-foot button) { min-height: 38px; padding: 0 16px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+  :global(.workspace-dialog-foot .preview-secondary) { border: 1px solid #ffffff1c; color: #c9c8d2; background: #1d1e27; }
+  :global(.workspace-dialog-foot .preview-secondary:hover) { background: #252632; }
+  :global(.workspace-dialog-foot .preview-primary) { border: 1px solid #796bea; color: #fff; background: linear-gradient(135deg, #7062e4, #5e51cc); box-shadow: 0 5px 14px #5949c52b; transition: transform .15s ease, filter .15s ease; }
+  :global(.workspace-dialog-foot .preview-primary:hover) { transform: translateY(-1px); filter: brightness(1.08); }
+  :global(.workspace-dialog-foot button:disabled) { opacity: .65; cursor: wait; }
+  @media (max-width: 620px) {
+    :global(.workspace-dialog-foot) { flex-direction: column-reverse; }
+    :global(.workspace-dialog-foot button) { width: 100%; }
+  }
   .preview-page { display: grid; gap: 18px; max-width: 1500px; margin: 0 auto; color: #e8e8ed; }
   .preview-heading, .calendar-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
   .preview-eyebrow { margin: 0 0 7px; color: #9c8bff; font-size: 10px; font-weight: 700; letter-spacing: .13em; }
   .preview-heading h1, .calendar-heading h1 { margin: 0; color: #f0eff5; font-size: clamp(26px, 3vw, 34px); letter-spacing: -.04em; }
   .preview-heading p:not(.preview-eyebrow) { margin: 7px 0 0; color: #a1a1aa; font-size: 13px; }
   .preview-badge { display: inline-flex; align-items: center; padding: 6px 9px; border: 1px solid #6255a966; border-radius: 6px; color: #c8c0ff; background: #262238; font-size: 10px; white-space: nowrap; }
-  .preview-badge.badge-disabled { border-color: #ffffff20; color: #b6b4c0; background: #24252b; }
   .preview-card { min-width: 0; border: 1px solid #ffffff14; border-radius: 10px; background: #13151b; box-shadow: 0 8px 24px #00000012; }
   .preview-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid #ffffff12; }
   .preview-card-heading h2 { margin: 0; color: #e9e9ee; font-size: 15px; }
@@ -1502,6 +2030,81 @@ const hours = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padS
   .table-head { display: grid; grid-template-columns: 1.3fr 1.6fr 1fr 30px; gap: 12px; padding: 11px 14px; border-bottom: 1px solid #ffffff18; color: #a1a1aa; font-size: 10px; font-weight: 700; }
   .cases-table-head { grid-template-columns: .55fr 1fr 1.2fr 1.1fr 1fr; }
   .table-empty { display: grid; min-height: 150px; place-items: center; padding: 20px; color: #9ca0ab; font-size: 12px; text-align: center; }
+  .list-stats.absence-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .absence-toolbar { align-items: center; }
+  .absence-overview { display: grid; gap: 8px; padding: 8px; }
+  :global(.absence-entry) { display: grid; grid-template-columns: minmax(190px, 1.1fr) minmax(0, 2fr) auto auto; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #ffffff14; border-radius: 10px; background: linear-gradient(140deg, #191a22, #15161c); }
+  :global(.absence-identity) { display: flex; min-width: 0; align-items: center; gap: 11px; }
+  :global(.absence-avatar) { width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%; object-fit: cover; background: #252630; }
+  :global(.absence-who) { display: grid; min-width: 0; gap: 3px; }
+  :global(.absence-who strong) { overflow: hidden; color: #ededf2; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.absence-who span) { color: #a1a1aa; font-size: 11px; }
+  :global(.absence-body) { display: grid; min-width: 0; gap: 5px; }
+  :global(.absence-reason) { margin: 0; color: #b7b8c2; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+  :global(.absence-actions) { display: flex; gap: 7px; }
+  :global(.absence-actions button) { min-height: 32px; padding: 0 11px; }
+  .absence-dialog { width: min(480px, calc(100vw - 28px)); max-height: min(90vh, 760px); padding: 22px; border: 1px solid #343141; border-radius: 14px; color: #e7e6ea; background: #15161e; box-shadow: 0 24px 80px #0009; }
+  .absence-dialog::backdrop { background: #07080bb8; backdrop-filter: blur(5px); }
+  .absence-dialog .dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  .absence-dialog .dialog-heading h2 { margin: 0; font-size: 20px; letter-spacing: -.03em; }
+  .absence-dialog .dialog-close { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid #ffffff1a; border-radius: 8px; color: #b7b7c2; background: #ffffff08; font-size: 22px; cursor: pointer; }
+  .absence-dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 4px; }
+  .absence-dialog .form-preview { padding: 0; }
+  .new-menu { position: relative; }
+  .new-menu-toggle { display: inline-flex; align-items: center; gap: 6px; }
+  .new-menu-caret { font-size: 10px; opacity: .8; }
+  .new-menu-list { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: grid; min-width: 172px; padding: 6px; border: 1px solid #39354a; border-radius: 10px; background: #191a22; box-shadow: 0 18px 44px #000a; }
+  .new-menu-list[hidden] { display: none; }
+  .new-menu-list button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 10px; border: 0; border-radius: 7px; color: #dcdce3; background: transparent; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  .new-menu-list button:hover { background: #ffffff0d; }
+  .new-menu-icon { display: grid; width: 18px; height: 18px; place-items: center; color: #a99af7; font-size: 12px; }
+  .entry-dialog { width: min(700px, calc(100vw - 28px)); max-height: min(92vh, 920px); padding: 0; border: 1px solid #343141; border-radius: 14px; color: #e7e6ea; background: #15161e; box-shadow: 0 24px 80px #0009; }
+  .entry-dialog::backdrop { background: #07080bb8; backdrop-filter: blur(5px); }
+  .entry-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 22px; border-bottom: 1px solid #ffffff14; }
+  .entry-dialog-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; letter-spacing: -.02em; }
+  .entry-dialog-icon { color: #a99af7; font-size: 16px; }
+  .entry-dialog-body { display: grid; gap: 16px; max-height: calc(92vh - 148px); padding: 20px 22px; overflow-y: auto; }
+  .entry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .entry-field { display: grid; gap: 7px; min-width: 0; }
+  .entry-field > span { color: #c7c7d0; font-size: 12px; font-weight: 650; }
+  .entry-field > span i { color: #f26d6d; font-style: normal; }
+  .entry-field input, .entry-field textarea, .entry-field select { width: 100%; min-height: 38px; padding: 8px 11px; border: 1px solid #ffffff1a; border-radius: 8px; color: #e7e6ea; background: #101217; font: inherit; font-size: 12px; }
+  .entry-field textarea { min-height: 84px; resize: vertical; }
+  .entry-field select[multiple] { min-height: 96px; }
+  .entry-field input:focus, .entry-field textarea:focus, .entry-field select:focus { border-color: #6356d9; outline: 0; }
+  .entry-section { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; color: #9ca0ab; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .entry-section span { color: #a99af7; }
+  .entry-options { display: flex; flex-wrap: wrap; gap: 10px; }
+  .entry-toggle { position: relative; display: inline-flex; align-items: center; gap: 9px; padding: 9px 12px; border: 1px solid #ffffff1a; border-radius: 8px; color: #d7d7de; background: #101217; font-size: 12px; cursor: pointer; }
+  .entry-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+  .entry-switch { position: relative; flex: 0 0 34px; width: 34px; height: 19px; border-radius: 999px; background: #34313f; transition: background .15s ease; }
+  .entry-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #cfcfd8; transition: transform .15s ease; }
+  .entry-toggle input:checked + .entry-switch { background: #6356d9; }
+  .entry-toggle input:checked + .entry-switch::after { transform: translateX(15px); background: #fff; }
+  .entry-toggle-block { display: flex; align-items: center; gap: 12px; }
+  .entry-toggle-text { display: grid; gap: 2px; }
+  .entry-toggle-text strong { color: #e2e2e8; font-size: 12px; }
+  .entry-toggle-text small { color: #9ca0ab; font-size: 11px; }
+  .entry-hint { margin: 0; color: #9ca0ab; font-size: 11px; }
+  .entry-dialog-foot { display: flex; justify-content: flex-end; gap: 9px; padding: 15px 22px; border-top: 1px solid #ffffff14; }
+  @media (max-width: 620px) {
+    .entry-grid { grid-template-columns: minmax(0, 1fr); }
+    .entry-dialog-foot { flex-direction: column-reverse; }
+    .entry-dialog-foot button { width: 100%; }
+  }
+  @media (max-width: 900px) {
+    .list-stats.absence-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    :global(.absence-entry) { grid-template-columns: minmax(0, 1fr) auto; }
+    :global(.absence-body) { grid-column: 1 / -1; grid-row: 2; }
+    :global(.absence-actions) { grid-column: 1 / -1; }
+  }
+  @media (max-width: 560px) {
+    :global(.absence-entry) { grid-template-columns: minmax(0, 1fr); }
+    :global(.absence-actions) { flex-direction: column; }
+    :global(.absence-actions button) { width: 100%; }
+    .absence-dialog .dialog-actions { flex-direction: column-reverse; }
+    .absence-dialog .dialog-actions button { width: 100%; }
+  }
   @media (max-width: 1050px) { .mine-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mine-aside { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); } .mine-aside > :last-child { grid-column: 1 / -1; } }
   @media (max-width: 760px) { .preview-heading, .calendar-heading { align-items: flex-start; flex-direction: column; } .heading-actions { width: 100%; justify-content: space-between; } .mine-layout, .mine-aside { grid-template-columns: minmax(0, 1fr); } .mine-aside, .mine-aside > :last-child { grid-column: auto; } .documents-layout { grid-template-columns: minmax(0, 1fr); } .calendar-toolbar { align-items: flex-start; flex-direction: column; } .calendar-toolbar > div:last-child { width: 100%; flex-wrap: wrap; } .calendar-toolbar input { flex: 1 1 180px; } .case-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 760px) { .team-list-table { overflow-x: auto; } .team-table-head, :global(.team-member-row) { min-width: 780px; } .list-stats.team-list-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

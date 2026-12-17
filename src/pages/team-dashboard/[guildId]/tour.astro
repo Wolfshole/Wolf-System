@@ -8,6 +8,7 @@ import {
 import {
   getBotGuilds,
   getGuildTeamConfig,
+  getGuildTeamCustomLinks,
   getGuildTeamFeatures,
   getTeamPositions,
 } from "../../../lib/server/db.mjs";
@@ -27,12 +28,14 @@ if (!manageableGuild || !hasManageGuildPermission(manageableGuild)) {
 const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
 if (!botGuild) return Astro.redirect(`/dashboard/${guildId}/teamverwaltung`);
 
-const [config, savedFeatures, positions] = await Promise.all([
+const [config, savedFeatures, positions, savedCustomLinks] = await Promise.all([
   getGuildTeamConfig(guildId),
   getGuildTeamFeatures(guildId),
   getTeamPositions(guildId),
+  getGuildTeamCustomLinks(guildId),
 ]);
 const features = { ...defaultTeamFeatures, ...savedFeatures };
+const customLinks = features.custom_links ? savedCustomLinks : [];
 let roles = [];
 let roleLoadError = "";
 try {
@@ -53,6 +56,7 @@ const guild = {
   guild={guild}
   activePage="start"
   title="Einrichtungstour"
+  customLinks={customLinks}
 >
   <main class="setup-tour" data-setup-tour>
     <header class="tour-heading">
@@ -228,6 +232,7 @@ const guild = {
             reordered.splice(index + offset, 0, moved);
             rankIds = reordered;
             renderRanks();
+            scheduleRoleSave();
           });
           actions.append(button);
         }
@@ -238,6 +243,7 @@ const guild = {
         remove.addEventListener("click", () => {
           rankIds = rankIds.filter((id) => id !== roleId);
           renderRanks();
+          scheduleRoleSave();
         });
         actions.append(remove);
         row.append(name, actions);
@@ -268,14 +274,11 @@ const guild = {
       rankPicker.value = "";
       renderRanks();
       renderChecklist();
+      scheduleRoleSave();
     });
 
-    roleForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    const saveRoles = async () => {
       const status = tour.querySelector("[data-role-status]");
-      const button = roleForm.querySelector('button[type="submit"]');
-      button.disabled = true;
-      status.textContent = "";
       try {
         await send({
           action: "configure",
@@ -286,9 +289,20 @@ const guild = {
         renderChecklist();
       } catch (error) {
         status.textContent = error instanceof Error ? error.message : "Teamrollen konnten nicht gespeichert werden.";
-      } finally {
-        button.disabled = false;
       }
+    };
+    let roleTimer;
+    const scheduleRoleSave = () => { window.clearTimeout(roleTimer); roleTimer = window.setTimeout(() => void saveRoles(), 700); };
+    roleForm.addEventListener("change", scheduleRoleSave);
+
+    roleForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      window.clearTimeout(roleTimer);
+      const button = roleForm.querySelector('button[type="submit"]');
+      button.disabled = true;
+      tour.querySelector("[data-role-status]").textContent = "";
+      await saveRoles();
+      button.disabled = false;
     });
 
     positionForm?.addEventListener("submit", async (event) => {

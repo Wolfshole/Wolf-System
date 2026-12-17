@@ -1,0 +1,126 @@
+---
+const {
+  version,
+  title = "Neue Version verfügbar",
+  text = "Eine neue Version vom Bot und Dashboard ist verfügbar. Lade die Seite neu, um sie zu installieren.",
+  installLabel = "Installieren",
+} = Astro.props;
+---
+
+<aside class="version-banner" data-version-banner data-version={version} hidden>
+  <span class="version-banner-icon" aria-hidden="true">⇪</span>
+  <div class="version-banner-copy">
+    <strong data-version-title>{title}</strong>
+    <p data-version-text>{text}</p>
+  </div>
+  <button type="button" class="version-banner-install" data-version-install>{installLabel}</button>
+</aside>
+
+<script>
+  const banner = document.querySelector("[data-version-banner]");
+  if (banner) {
+    const currentVersion = banner.dataset.version;
+    const POLL_INTERVAL = 60_000;
+    let timer;
+
+    const checkVersion = async () => {
+      try {
+        const response = await fetch("/api/version", {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (result?.version && result.version !== currentVersion) banner.hidden = false;
+      } catch {
+        // Offline oder Server nicht erreichbar – beim nächsten Versuch erneut prüfen.
+      }
+    };
+
+    const startPolling = () => {
+      stopPolling();
+      timer = window.setInterval(() => void checkVersion(), POLL_INTERVAL);
+    };
+    const stopPolling = () => {
+      if (timer) window.clearInterval(timer);
+      timer = undefined;
+    };
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        void checkVersion();
+        startPolling();
+      }
+    });
+
+    banner.querySelector("[data-version-install]")?.addEventListener("click", () => {
+      window.location.reload();
+    });
+
+    startPolling();
+    void checkVersion();
+  }
+</script>
+
+<style is:global>
+  .version-banner[hidden] { display: none !important; }
+  .version-banner {
+    position: fixed;
+    z-index: 3000;
+    right: 16px;
+    bottom: 16px;
+    left: 16px;
+    display: flex;
+    max-width: 720px;
+    align-items: center;
+    gap: 14px;
+    margin: 0 auto;
+    padding: 13px 16px;
+    border: 1px solid #514a89;
+    border-radius: 10px;
+    color: #e9e8ef;
+    background: linear-gradient(110deg, #221f33, #191a22);
+    box-shadow: 0 18px 46px #00000080;
+    animation: version-banner-in .22s ease;
+  }
+  .version-banner-icon {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    place-items: center;
+    border: 1px solid #6f5fc4;
+    border-radius: 50%;
+    color: #b7a3ff;
+    background: #2a2540;
+    font-size: 15px;
+  }
+  .version-banner-copy { min-width: 0; flex: 1; }
+  .version-banner-copy strong { display: block; font-size: 12px; font-weight: 700; }
+  .version-banner-copy p { margin: 4px 0 0; color: #a7a5b4; font-size: 10px; line-height: 1.5; }
+  .version-banner-install {
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 0 13px;
+    border: 1px solid #7a63d6;
+    border-radius: 7px;
+    color: #fff;
+    background: #6553b8;
+    font: inherit;
+    font-size: 10px;
+    font-weight: 650;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .version-banner-install:hover { background: #7361c9; }
+  @keyframes version-banner-in {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @media (max-width: 560px) {
+    .version-banner { align-items: flex-start; flex-wrap: wrap; }
+    .version-banner-install { margin-left: 44px; }
+  }
+</style>

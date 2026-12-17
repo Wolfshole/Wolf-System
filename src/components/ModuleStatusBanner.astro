@@ -60,6 +60,7 @@ const { guildId, moduleKey, enabled, t } = Astro.props;
         banner.querySelector("[data-module-indicator]").textContent = enabled ? "✓" : "Ⅱ";
         document.querySelectorAll(`[data-module-dependent="${banner.dataset.moduleKey}"]`)
           .forEach((control) => { control.disabled = !enabled || control.dataset.unavailable === "true"; });
+        document.dispatchEvent(new CustomEvent("wolf:saved"));
       } catch (error) {
         console.error("[Dashboard] Modulstatus konnte nicht gespeichert werden:", error);
         window.alert(error.message || toggle.dataset.failedMessage);

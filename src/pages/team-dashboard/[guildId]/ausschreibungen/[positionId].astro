@@ -11,6 +11,7 @@ import {
 import {
   getBotGuilds,
   getGuildTeamConfig,
+  getGuildTeamCustomLinks,
   getGuildTeamFeatures,
   getTeamPosition,
 } from "../../../../lib/server/db.mjs";
@@ -34,12 +35,13 @@ if (!isAdmin) return new Response("Nur Server-Admins dürfen Ausschreibungen bea
 const features = { ...defaultTeamFeatures, ...(await getGuildTeamFeatures(guildId)) };
 if (!features.applications) return new Response("Das Bewerbungs-System ist derzeit deaktiviert.", { status: 409 });
 
-const [teamConfig, member, position, roles, guildMembers] = await Promise.all([
+const [teamConfig, member, position, roles, guildMembers, savedCustomLinks] = await Promise.all([
   getGuildTeamConfig(guildId),
   fetchBotGuildMember(guildId, session.user.id),
   getTeamPosition(guildId, positionId),
   fetchBotRoles(guildId),
   fetchBotGuildMembers(guildId),
+  getGuildTeamCustomLinks(guildId),
 ]);
 if (!member) return new Response("Du bist kein Mitglied dieses Servers.", { status: 403 });
 if (!position) return new Response("Diese Ausschreibung wurde nicht gefunden.", { status: 404 });
@@ -58,6 +60,7 @@ const teamRoleIds = new Set([...teamConfig.rankRoleIds, ...teamConfig.leadRoleId
 const members = guildMembers
   .filter((entry) => entry.roles.some((roleId) => teamRoleIds.has(roleId)))
   .map(({ userId, username }) => ({ userId, username }));
+const customLinks = features.custom_links ? savedCustomLinks : [];
 ---
 
 <TeamDashboardLayout
@@ -65,6 +68,7 @@ const members = guildMembers
   guild={guild}
   activePage="ausschreibungen"
   title={position.title}
+  customLinks={customLinks}
 >
   <TeamPositionEditor
     guild={guild}

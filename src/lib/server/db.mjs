@@ -82,6 +82,8 @@ if (useMysql) {
       moderation_roles_json TEXT NOT NULL DEFAULT '{}',
       moderation_settings_json TEXT NOT NULL DEFAULT '{}',
       modules_json TEXT NOT NULL DEFAULT '{}',
+      language TEXT,
+      timezone TEXT,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -138,6 +140,7 @@ if (useMysql) {
       guild_id TEXT PRIMARY KEY,
       lead_role_ids_json TEXT NOT NULL DEFAULT '[]',
       rank_role_ids_json TEXT NOT NULL DEFAULT '[]',
+      profile_json TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS guild_team_career_settings (
@@ -425,6 +428,12 @@ if (useMysql) {
   if (!guildSettingsColumns.has("moderation_settings_json")) {
     sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN moderation_settings_json TEXT NOT NULL DEFAULT '{}'");
   }
+  if (!guildSettingsColumns.has("language")) {
+    sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN language TEXT");
+  }
+  if (!guildSettingsColumns.has("timezone")) {
+    sqliteDatabase.exec("ALTER TABLE guild_settings ADD COLUMN timezone TEXT");
+  }
   const sessionColumns = new Set(
     sqliteDatabase.prepare("PRAGMA table_info(dashboard_sessions)").all().map((column) => column.name),
   );
@@ -439,6 +448,12 @@ if (useMysql) {
   );
   if (!ticketPanelColumns.has("settings_json")) {
     sqliteDatabase.exec("ALTER TABLE guild_ticket_panels ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'");
+  }
+  const teamConfigColumns = new Set(
+    sqliteDatabase.prepare("PRAGMA table_info(guild_team_config)").all().map((column) => column.name),
+  );
+  if (!teamConfigColumns.has("profile_json")) {
+    sqliteDatabase.exec("ALTER TABLE guild_team_config ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'");
   }
   sqliteDatabase.exec(`
     INSERT OR IGNORE INTO guild_ticket_panels (
@@ -469,6 +484,8 @@ if (useMysql) {
       moderation_roles_json LONGTEXT NULL,
       moderation_settings_json LONGTEXT NULL,
       modules_json LONGTEXT NOT NULL,
+      language VARCHAR(8) NULL,
+      timezone VARCHAR(64) NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS dashboard_sessions (
@@ -531,6 +548,7 @@ if (useMysql) {
       guild_id VARCHAR(32) PRIMARY KEY,
       lead_role_ids_json LONGTEXT NOT NULL,
       rank_role_ids_json LONGTEXT NOT NULL,
+      profile_json LONGTEXT NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS guild_team_career_settings (
@@ -799,6 +817,16 @@ if (useMysql) {
     await mysqlPool.query("UPDATE team_positions SET editor_json = '{}' WHERE editor_json IS NULL");
     await mysqlPool.query("ALTER TABLE team_positions MODIFY editor_json LONGTEXT NOT NULL");
   }
+  const [teamConfigProfileColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'guild_team_config'
+      AND column_name = 'profile_json'
+  `);
+  if (Number(teamConfigProfileColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE guild_team_config ADD COLUMN profile_json LONGTEXT NULL");
+  }
   const [reportChannelColumns] = await mysqlPool.query(`
     SELECT COUNT(*) AS column_count
     FROM information_schema.columns
@@ -848,6 +876,26 @@ if (useMysql) {
   `);
   if (Number(moderationSettingsColumns[0].column_count) === 0) {
     await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN moderation_settings_json LONGTEXT NULL");
+  }
+  const [languageColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'guild_settings'
+      AND column_name = 'language'
+  `);
+  if (Number(languageColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN language VARCHAR(8) NULL");
+  }
+  const [timezoneColumns] = await mysqlPool.query(`
+    SELECT COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'guild_settings'
+      AND column_name = 'timezone'
+  `);
+  if (Number(timezoneColumns[0].column_count) === 0) {
+    await mysqlPool.query("ALTER TABLE guild_settings ADD COLUMN timezone VARCHAR(64) NULL");
   }
   await mysqlPool.query(`
     INSERT IGNORE INTO guild_ticket_panels (
@@ -954,7 +1002,7 @@ export async function migrateSqliteToMysql(sourcePath) {
       "guild_id", "welcome_enabled", "welcome_channel_id", "welcome_message",
       "leave_enabled", "leave_channel_id", "leave_message", "log_channel_id",
       "report_channel_id", "ticket_transcript_channel_id", "ticket_transcripts_enabled", "moderation_roles_json", "moderation_settings_json",
-      "modules_json", "updated_at",
+      "modules_json", "language", "timezone", "updated_at",
     ],
     guild_ticket_settings: [
       "guild_id", "category_id", "support_role_id", "panel_channel_id", "updated_at",
@@ -968,7 +1016,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     ],
     guild_ticket_rating_settings: ["guild_id", "enabled", "question", "channel_id", "updated_at"],
     ticket_ratings: ["transcript_id", "guild_id", "user_id", "rating", "created_at"],
-    guild_team_config: ["guild_id", "lead_role_ids_json", "rank_role_ids_json", "updated_at"],
+    guild_team_config: ["guild_id", "lead_role_ids_json", "rank_role_ids_json", "profile_json", "updated_at"],
     guild_team_career_settings: ["guild_id", "settings_json", "updated_at"],
     guild_team_features: ["guild_id", "feature_key", "enabled", "updated_at"],
     guild_team_domains: ["guild_id", "dashboard_host", "applications_host", "updated_at"],
@@ -1064,6 +1112,8 @@ export async function migrateSqliteToMysql(sourcePath) {
     "ticket_transcripts.requester_id": null,
     "guild_settings.moderation_roles_json": "{}",
     "guild_settings.moderation_settings_json": "{}",
+    "guild_settings.language": "de",
+    "guild_settings.timezone": null,
     "team_positions.is_internal": 0,
     "team_positions.is_active": 1,
     "team_positions.editor_json": "{}",
@@ -1203,6 +1253,8 @@ export async function getGuildSettings(guildId) {
       moderation_roles: {},
       moderation_settings: { ...defaultModerationSettings },
       modules: {},
+      language: "de",
+      timezone: null,
     };
   }
 
@@ -1220,6 +1272,8 @@ export async function getGuildSettings(guildId) {
     moderation_roles: JSON.parse(row.moderation_roles_json || "{}"),
     moderation_settings: parseModerationSettings(row.moderation_settings_json),
     modules: JSON.parse(row.modules_json),
+    language: row.language || "de",
+    timezone: row.timezone || null,
   };
 }
 
@@ -1458,6 +1512,61 @@ export async function saveGuildTeamConfig(guildId, leadRoleIds, rankRoleIds) {
   `, values);
 }
 
+const sanitizeTeamProfile = (profile) => {
+  const source = profile && typeof profile === "object" && !Array.isArray(profile) ? profile : {};
+  const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+  const image = (value) =>
+    typeof value === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value)
+      ? value
+      : "";
+  return {
+    name: text(source.name, 60),
+    teamRoleId: typeof source.teamRoleId === "string" && /^\d{17,20}$/.test(source.teamRoleId) ? source.teamRoleId : "",
+    description: text(source.description, 255),
+    color: typeof source.color === "string" && /^#[0-9a-fA-F]{6}$/.test(source.color) ? source.color.toLowerCase() : "",
+    logo: image(source.logo),
+    banner: image(source.banner),
+    favicon: image(source.favicon),
+  };
+};
+
+export async function getGuildTeamProfile(guildId) {
+  const row = await selectOne(
+    "SELECT profile_json FROM guild_team_config WHERE guild_id = ?",
+    [guildId],
+  );
+  let parsed = {};
+  if (row?.profile_json) {
+    try {
+      parsed = JSON.parse(row.profile_json);
+    } catch {
+      parsed = {};
+    }
+  }
+  return sanitizeTeamProfile(parsed);
+}
+
+export async function saveGuildTeamProfile(guildId, profile) {
+  const clean = sanitizeTeamProfile(profile);
+  const values = [guildId, JSON.stringify(clean)];
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_team_config (guild_id, lead_role_ids_json, rank_role_ids_json, profile_json)
+      VALUES (?, '[]', '[]', ?)
+      ON DUPLICATE KEY UPDATE profile_json = VALUES(profile_json)
+    `, values);
+    return clean;
+  }
+  await execute(`
+    INSERT INTO guild_team_config (guild_id, lead_role_ids_json, rank_role_ids_json, profile_json)
+    VALUES (?, '[]', '[]', ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      profile_json = excluded.profile_json,
+      updated_at = CURRENT_TIMESTAMP
+  `, values);
+  return clean;
+}
+
 export async function getGuildTeamCareerSettings(guildId) {
   const row = await selectOne(
     "SELECT settings_json FROM guild_team_career_settings WHERE guild_id = ?",
@@ -1675,6 +1784,16 @@ export async function getTeamWorkspaceItems(guildId, itemType = null, createdBy 
   });
 }
 
+// MySQL erwartet für DateTime-Spalten das Format "YYYY-MM-DD HH:MM:SS",
+// SQLite speichert den ISO-ähnlichen String mit "T". Wanduhrzeit bleibt unverändert.
+function toSqlDateTime(value) {
+  if (!value) return null;
+  const match = String(value).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?/);
+  if (!match) return null;
+  const normalized = `${match[1]} ${match[2]}:${match[3] || "00"}`;
+  return mysqlPool ? normalized : normalized.replace(" ", "T");
+}
+
 export async function createTeamWorkspaceItem(item) {
   await execute(`
     INSERT INTO team_workspace_items (
@@ -1683,8 +1802,8 @@ export async function createTeamWorkspaceItem(item) {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     item.id, item.guildId, item.type, item.createdBy || null, item.isAnonymous ? 1 : 0,
-    item.title || "", item.body || "", item.status || "open", item.startAt || null,
-    item.endAt || null, JSON.stringify(item.metadata || {}),
+    item.title || "", item.body || "", item.status || "open", toSqlDateTime(item.startAt),
+    toSqlDateTime(item.endAt), JSON.stringify(item.metadata || {}),
   ]);
 }
 
@@ -1693,8 +1812,8 @@ export async function updateTeamWorkspaceItem(guildId, itemId, updates) {
     UPDATE team_workspace_items SET title = ?, body = ?, status = ?, start_at = ?, end_at = ?,
       metadata_json = ?, updated_at = CURRENT_TIMESTAMP
     WHERE guild_id = ? AND workspace_item_id = ?
-  `, [updates.title || "", updates.body || "", updates.status || "open", updates.startAt || null,
-    updates.endAt || null, JSON.stringify(updates.metadata || {}), guildId, itemId]);
+  `, [updates.title || "", updates.body || "", updates.status || "open", toSqlDateTime(updates.startAt),
+    toSqlDateTime(updates.endAt), JSON.stringify(updates.metadata || {}), guildId, itemId]);
   return mysqlPool ? result.affectedRows : result.changes;
 }
 
@@ -1995,6 +2114,29 @@ export async function setGuildModuleEnabled(guildId, moduleKey, enabled) {
 
 export async function setGuildTicketModuleEnabled(guildId, enabled) {
   return setGuildModuleEnabled(guildId, "tickets", enabled);
+}
+
+export async function saveGuildGeneralSettings(guildId, settings) {
+  if (mysqlPool) {
+    await execute(`
+      INSERT INTO guild_settings (
+        guild_id, language, timezone, welcome_message, leave_message, modules_json
+      ) VALUES (?, ?, ?, '👋 Willkommen {user}!', '😢 {user} hat den Server verlassen.', '{}')
+      ON DUPLICATE KEY UPDATE
+        language = VALUES(language),
+        timezone = VALUES(timezone)
+    `, [guildId, settings.language, settings.timezone]);
+    return;
+  }
+
+  await execute(`
+    INSERT INTO guild_settings (guild_id, language, timezone, updated_at)
+    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      language = excluded.language,
+      timezone = excluded.timezone,
+      updated_at = CURRENT_TIMESTAMP
+  `, [guildId, settings.language, settings.timezone]);
 }
 
 export async function saveGuildLogChannel(guildId, channelId) {

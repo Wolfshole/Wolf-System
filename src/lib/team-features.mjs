@@ -54,7 +54,8 @@ export const teamFeatureGroups = [
         title: "Kalender & Meetings",
         description: "Termine mit Zu- und Absagen, Anwesenheit und Erinnerungen.",
         icon: "▣",
-        phase: "planned",
+        phase: "active",
+        configurable: true,
       },
       {
         key: "absences",

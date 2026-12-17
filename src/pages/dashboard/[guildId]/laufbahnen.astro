@@ -256,6 +256,37 @@ const guild = { id: guildId, name: botGuild.name || manageableGuild.name, icon: 
       settings.careers.reverse();
       save().catch((error) => alert(error.message));
     });
+    // Automatisches Speichern beim Bearbeiten bestehender Einträge (neu anlegen bleibt über den Button).
+    const applyGroupEdits = async () => {
+      if (!editingGroupId) return;
+      const status = root.querySelector("[data-group-status]");
+      const name = groupForm.elements.namedItem("name").value.trim();
+      if (!name) return;
+      const permissions = Array.from(groupForm.querySelectorAll('input[name="permissions"]:checked'), (input) => input.value);
+      settings.groups = settings.groups.map((item) => (item.id === editingGroupId ? { ...item, name, permissions } : item));
+      status.textContent = "Wird gespeichert …";
+      try { await save(); status.textContent = "Änderungen gespeichert."; }
+      catch (error) { status.textContent = error.message; }
+    };
+    let groupTimer;
+    const scheduleGroupSave = () => { if (!editingGroupId) return; window.clearTimeout(groupTimer); groupTimer = window.setTimeout(() => void applyGroupEdits(), 700); };
+    groupForm.addEventListener("change", scheduleGroupSave);
+    const applyCareerEdits = async () => {
+      if (!editingCareerId) return;
+      const status = root.querySelector("[data-career-status]");
+      const name = careerForm.elements.namedItem("name").value.trim();
+      const roleId = careerForm.elements.namedItem("roleId").value;
+      const permissionGroupId = careerForm.elements.namedItem("permissionGroupId").value;
+      if (!name || !roleId || !permissionGroupId) return;
+      if (settings.careers.some((item) => item.roleId === roleId && item.id !== editingCareerId)) { status.textContent = "Diese Discord-Rolle ist bereits einer Laufbahn zugeordnet."; return; }
+      settings.careers = settings.careers.map((item) => (item.id === editingCareerId ? { ...item, name, roleId, permissionGroupId } : item));
+      status.textContent = "Wird gespeichert …";
+      try { await save(); status.textContent = "Änderungen gespeichert."; }
+      catch (error) { status.textContent = error.message; }
+    };
+    let careerTimer;
+    const scheduleCareerSave = () => { if (!editingCareerId) return; window.clearTimeout(careerTimer); careerTimer = window.setTimeout(() => void applyCareerEdits(), 700); };
+    careerForm.addEventListener("change", scheduleCareerSave);
     root.querySelectorAll("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
     groupForm.addEventListener("submit", async (event) => {
       event.preventDefault();

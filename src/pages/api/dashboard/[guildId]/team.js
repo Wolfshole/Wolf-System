@@ -20,6 +20,7 @@ import {
   createTeamApplication,
   deleteTeamPosition,
   getGuildTeamConfig,
+  getGuildTeamProfile,
   getGuildTeamCareerSettings,
   getGuildTeamDomains,
   getGuildTeamCustomLinks,
@@ -47,6 +48,7 @@ import {
   reviewTeamAbsenceRequest,
   recordModerationActivity,
   saveGuildTeamConfig,
+  saveGuildTeamProfile,
   saveGuildTeamCareerSettings,
   saveGuildTeamDomains,
   saveGuildTeamCustomLinks,
@@ -72,6 +74,13 @@ import { allTeamPermissionKeys, permissionsForTeamRoles } from "../../../../lib/
 export const prerender = false;
 
 const isDiscordId = (value) => typeof value === "string" && /^\d{17,20}$/.test(value);
+
+// Normalisiert ein Datum/Zeit-Eingabe in eine lokale Wanduhrzeit (ohne Zeitzonen-Umrechnung),
+// damit MySQL-DateTime-Spalten das Format "YYYY-MM-DD HH:MM:SS" erhalten.
+const toLocalDateTime = (value) => {
+  const match = String(value ?? "").trim().match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?/);
+  return match ? `${match[1]}T${match[2] || "00:00"}` : null;
+};
 
 function isDuplicateError(error) {
   return error?.code === "SQLITE_CONSTRAINT_UNIQUE" ||
@@ -454,20 +463,53 @@ export async function POST({ request, params }) {
     return Response.json({ ok: true, customLinks: links });
   }
 
+  if (body.action === "team_profile_save") {
+    if (!access.isAdmin) return new Response("Nur Server-Admins dürfen das Team bearbeiten.", { status: 403 });
+    const profile = body.profile;
+    if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
+      return new Response("Ungültige Team-Daten.", { status: 400 });
+    }
+    const name = typeof profile.name === "string" ? profile.name.trim() : "";
+    const description = typeof profile.description === "string" ? profile.description.trim() : "";
+    if (!name || name.length > 60) return new Response("Bitte gib einen Teamnamen mit höchstens 60 Zeichen an.", { status: 400 });
+    if (description.length > 255) return new Response("Die Beschreibung darf höchstens 255 Zeichen lang sein.", { status: 400 });
+    const teamRoleId = typeof profile.teamRoleId === "string" ? profile.teamRoleId.trim() : "";
+    if (teamRoleId) {
+      if (!isDiscordId(teamRoleId)) return new Response("Wähle eine gültige Teamrolle.", { status: 400 });
+      const roles = await fetchBotRoles(params.guildId).catch(() => []);
+      if (!roles.some((role) => role.id === teamRoleId)) {
+        return new Response("Diese Rolle existiert auf dem Server nicht.", { status: 400 });
+      }
+    }
+    const color = typeof profile.color === "string" ? profile.color.trim().toLowerCase() : "";
+    if (color && !/^#[0-9a-f]{6}$/.test(color)) return new Response("Wähle eine gültige Farbe.", { status: 400 });
+    for (const key of ["logo", "banner", "favicon"]) {
+      const value = profile[key];
+      if (value && (typeof value !== "string" || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value))) {
+        return new Response("Bitte lade gültige Bilder (PNG, JPEG, WEBP oder GIF) hoch.", { status: 400 });
+      }
+    }
+    if (JSON.stringify(profile).length > 4_000_000) {
+      return new Response("Die Bilder sind zu groß. Bitte wähle kleinere Dateien.", { status: 413 });
+    }
+    const saved = await saveGuildTeamProfile(params.guildId, profile);
+    return Response.json({ ok: true, profile: saved });
+  }
+
   if (body.action === "workspace_create") {
     const type = body.itemType;
-    const allowedTypes = ["complaint", "post", "calendar", "document", "case", "appeal", "report"];
+    const allowedTypes = ["complaint", "post", "calendar", "document", "case", "appeal", "report", "todo"];
     if (!allowedTypes.includes(type)) return new Response("Ungültiger Eintragstyp.", { status: 400 });
-    const workspaceFeature = { complaint: "concerns", appeal: "appeals", document: "documents" }[type];
+    const workspaceFeature = { complaint: "concerns", appeal: "appeals", document: "documents", calendar: "calendar", todo: "calendar" }[type];
     if (workspaceFeature && !access.features[workspaceFeature]) return new Response("Dieses Team-Modul ist derzeit deaktiviert.", { status: 409 });
     if (type === "complaint" && !access.isTeamMember) return new Response("Nur Teammitglieder können hier ein Anliegen einreichen.", { status: 403 });
     if (type !== "complaint" && !(access.isAdmin || access.isLead)) {
       return new Response("Nur die Teamleitung darf diesen Eintrag erstellen.", { status: 403 });
     }
-    const title = typeof body.title === "string" ? body.title.trim().slice(0, 160) : "";
+    const title = typeof body.title === "string" ? body.title.trim().slice(0, 255) : "";
     const content = typeof body.body === "string" ? body.body.trim().slice(0, 10000) : "";
     if (type === "complaint" && content.length < 10) return new Response("Bitte beschreibe dein Anliegen mit mindestens 10 Zeichen.", { status: 400 });
-    if (["post", "document", "case", "appeal", "report"].includes(type) && !title) return new Response("Bitte gib einen Titel an.", { status: 400 });
+    if (["post", "document", "case", "appeal", "report", "todo"].includes(type) && !title) return new Response("Bitte gib einen Titel an.", { status: 400 });
     const isAnonymous = type === "complaint" && body.isAnonymous === true;
     let startAt = null;
     let endAt = null;
@@ -475,15 +517,20 @@ export async function POST({ request, params }) {
       const start = Date.parse(body.startAt);
       const end = Date.parse(body.endAt);
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return new Response("Bitte prüfe Beginn und Ende des Termins.", { status: 400 });
-      startAt = new Date(start).toISOString();
-      endAt = new Date(end).toISOString();
+      startAt = toLocalDateTime(body.startAt);
+      endAt = toLocalDateTime(body.endAt);
+    } else if (type === "todo") {
+      const due = Date.parse(body.startAt);
+      if (!Number.isFinite(due)) return new Response("Bitte gib ein Fälligkeitsdatum an.", { status: 400 });
+      startAt = toLocalDateTime(body.startAt);
     }
+    const metadata = body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata) ? body.metadata : {};
     const status = type === "calendar" ? "scheduled" : type === "post" || type === "document" ? "published" : "open";
     await createTeamWorkspaceItem({
       id: randomUUID(), guildId: params.guildId, type,
       createdBy: isAnonymous ? null : access.session.user.id,
       isAnonymous, title: title || (type === "complaint" ? "Anliegen" : ""), body: content,
-      status, startAt, endAt, metadata: {},
+      status, startAt, endAt, metadata,
     });
     return Response.json({ ok: true }, { status: 201 });
   }
@@ -503,7 +550,7 @@ export async function POST({ request, params }) {
     await updateTeamWorkspaceItem(params.guildId, body.itemId, {
       title: typeof body.title === "string" ? body.title.trim().slice(0, 160) : item.title,
       body: typeof body.body === "string" ? body.body.trim().slice(0, 10000) : item.body,
-      status, startAt: body.startAt || item.start_at, endAt: body.endAt || item.end_at,
+      status, startAt: body.startAt ? toLocalDateTime(body.startAt) : item.start_at, endAt: body.endAt ? toLocalDateTime(body.endAt) : item.end_at,
       metadata: item.metadata,
     });
     return Response.json({ ok: true });

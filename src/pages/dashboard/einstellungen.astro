@@ -28,7 +28,7 @@ const saved = Astro.url.searchParams.get("saved") === "1";
 
     {saved ? <div class="notice">✓ {t("settingsSavedNotice")}</div> : null}
 
-    <form class="settings-card" action="/api/dashboard/profile" method="POST">
+    <form class="settings-card" action="/api/dashboard/profile" method="POST" data-autosave>
       <label for="language">{t("language")}</label>
       <select id="language" name="language" value={preferences.language}>
         <option value="de" selected={preferences.language === "de"}>{t("german")}</option>
@@ -52,6 +52,17 @@ const saved = Astro.url.searchParams.get("saved") === "1";
         </div>
       </fieldset>
 
+      <p
+        class="autosave-status"
+        data-autosave-status
+        data-ready={t("autoSaveReady")}
+        data-saving={t("autoSaveSaving")}
+        data-saved={t("autoSaveSaved")}
+        data-failed={t("autoSaveFailed")}
+        data-incomplete={t("autoSaveIncomplete")}
+        role="status"
+        aria-live="polite"
+      >{t("autoSaveReady")}</p>
       <div class="form-footer">
         <span>{preferences.language === "en" ? "These preferences only affect your account." : "Diese Einstellungen gelten nur für dein Konto."}</span>
         <button type="submit">{t("save")} <span>→</span></button>
@@ -59,6 +70,11 @@ const saved = Astro.url.searchParams.get("saved") === "1";
     </form>
   </div>
 </DashboardLayout>
+
+<script>
+  import { initAutoSave } from "../../lib/client/autosave.mjs";
+  initAutoSave();
+</script>
 
 <style>
   .page { max-width: 760px; margin: 15px auto 0; }
@@ -77,6 +93,11 @@ const saved = Astro.url.searchParams.get("saved") === "1";
   .colors input { width: 100%; height: 38px; padding: 4px; border: 1px solid #34343e; border-radius: 6px; background: #111218; cursor: pointer; }
   .form-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; padding-top: 15px; border-top: 1px solid #2b2c35; }
   .form-footer > span { color: #777682; font-size: 9px; }
+  .autosave-status { min-height: 12px; margin: 16px 0 0; color: #85838f; font-size: 9px; }
+  .autosave-status[data-state="saving"] { color: #c5b7ed; }
+  .autosave-status[data-state="saved"] { color: #91d6ad; }
+  .autosave-status[data-state="failed"] { color: #edb9b3; }
+  .autosave-status[data-state="incomplete"] { color: #d8b579; }
   button { min-height: 37px; padding: 0 14px; border: 1px solid #8769d0; border-radius: 7px; color: white; background: #7559bb; cursor: pointer; font: inherit; font-size: 10px; font-weight: 700; }
   button:hover { background: #866bc9; }
   @media (max-width: 520px) { .settings-card { padding: 16px; } .colors { grid-template-columns: 1fr; } .colors label { grid-template-columns: 1fr 80px; align-items: center; } .form-footer { align-items: stretch; flex-direction: column; } }

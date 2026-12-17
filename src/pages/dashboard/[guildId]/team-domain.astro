@@ -30,37 +30,33 @@ const currentHost = Astro.url.hostname;
       <label>Bewerbungsportal-Domain<input name="applicationsHost" value={domains.applicationsHost} placeholder="bewerbung.deinedomain.de" autocomplete="url" /><small>Beispiel: bewerbung.deinedomain.de</small></label>
       <p class="domain-note">Trage nur den Hostnamen ein, ohne <code>https://</code> oder Pfad. Speichern merkt die gewünschten Domains vor. Danach müssen sie bei Netlify zur Website hinzugefügt und beim Domain-Anbieter per DNS auf die Website zeigen.</p>
       <p class="domain-host">Aktuelle Website-Adresse: <code>{currentHost}</code></p>
-      <p class="domain-status" data-domain-status role="status" aria-live="polite"></p>
+      <p class="domain-status" data-domain-status data-ready="Änderungen werden automatisch gespeichert." data-saving="Domains werden gespeichert …" data-saved="Domains gespeichert." data-failed="Speichern fehlgeschlagen." data-incomplete="Bitte gültige Hostnamen eingeben." role="status" aria-live="polite">Änderungen werden automatisch gespeichert.</p>
       <footer><a href={`/dashboard/${guildId}/teamverwaltung`}>Abbrechen</a><button type="submit">Domains speichern</button></footer>
     </form>
   </main>
 </DashboardLayout>
 
 <script>
+  import { enableAutoSave } from "../../../lib/client/autosave.mjs";
   const root = document.querySelector("[data-domain-setup]");
   const form = root?.querySelector("[data-domains-form]");
-  form?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = form.querySelector('button[type="submit"]');
-    const status = root.querySelector("[data-domain-status]");
-    button.disabled = true;
-    status.textContent = "Domains werden gespeichert …";
-    try {
-      const response = await fetch(root.dataset.api, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "custom_domain_save",
-          dashboardHost: form.elements.namedItem("dashboardHost").value,
-          applicationsHost: form.elements.namedItem("applicationsHost").value,
-        }),
-      });
-      if (!response.ok) throw new Error(await response.text() || "Die Domains konnten nicht gespeichert werden.");
-      status.textContent = "Domains vorgemerkt. Netlify- und DNS-Zuordnung muss noch eingerichtet werden.";
-    } catch (error) {
-      status.textContent = error instanceof Error ? error.message : "Speichern fehlgeschlagen.";
-    } finally { button.disabled = false; }
-  });
+  if (form) {
+    enableAutoSave(form, {
+      status: root.querySelector("[data-domain-status]"),
+      save: async () => {
+        const response = await fetch(root.dataset.api, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "custom_domain_save",
+            dashboardHost: form.elements.namedItem("dashboardHost").value,
+            applicationsHost: form.elements.namedItem("applicationsHost").value,
+          }),
+        });
+        if (!response.ok) throw new Error(await response.text() || "Die Domains konnten nicht gespeichert werden.");
+      },
+    });
+  }
 </script>
 
 <style is:global>

@@ -92,7 +92,7 @@ const providers = [
           {socialLinks.map((link) => <li><span>{link.label}</span><a href={link.url} target="_blank" rel="noopener noreferrer">{link.url} ↗</a></li>)}
         </ul>
       ) : <p class="empty-links">{t("noSocialLinks")}</p>}
-      <form class="link-form" action="/api/dashboard/social-links" method="POST">
+      <form class="link-form" action="/api/dashboard/social-links" method="POST" data-autosave>
         {Array.from({ length: 5 }, (_, index) => {
           const link = socialLinks[index];
           return (
@@ -108,11 +108,27 @@ const providers = [
             </div>
           );
         })}
+        <p
+          class="autosave-status"
+          data-autosave-status
+          data-ready={t("autoSaveReady")}
+          data-saving={t("autoSaveSaving")}
+          data-saved={t("autoSaveSaved")}
+          data-failed={t("autoSaveFailed")}
+          data-incomplete={t("autoSaveIncomplete")}
+          role="status"
+          aria-live="polite"
+        >{t("autoSaveReady")}</p>
         <div class="form-footer"><span>{preferences.language === "en" ? "Up to 5 profile links." : "Bis zu 5 Profil-Links."}</span><button type="submit">{t("save")}</button></div>
       </form>
     </section>
   </div>
 </DashboardLayout>
+
+<script>
+  import { initAutoSave } from "../../lib/client/autosave.mjs";
+  initAutoSave();
+</script>
 
 <style>
   .page { max-width: 820px; margin: 15px auto 0; }
@@ -150,5 +166,10 @@ const providers = [
   .link-row input { width: 100%; min-height: 34px; padding: 0 9px; border: 1px solid #30313b; border-radius: 6px; color: #e5e3eb; background: #111218; font: inherit; font-size: 10px; }
   .form-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-top: 12px; border-top: 1px solid #2b2c35; }
   .form-footer span { color: #777682; font-size: 9px; }
+  .autosave-status { min-height: 12px; margin: 12px 0 0; color: #85838f; font-size: 9px; }
+  .autosave-status[data-state="saving"] { color: #c5b7ed; }
+  .autosave-status[data-state="saved"] { color: #91d6ad; }
+  .autosave-status[data-state="failed"] { color: #edb9b3; }
+  .autosave-status[data-state="incomplete"] { color: #d8b579; }
   @media (max-width: 560px) { .connection-card { grid-template-columns: 38px minmax(0, 1fr); } .connection-card > .status, .connection-card > .action-button { grid-column: 2; justify-self: start; } .setup-hint { grid-column: 2; } .link-row { grid-template-columns: 1fr; } .link-list li { flex-direction: column; } .link-list a { max-width: 100%; } }
 </style>

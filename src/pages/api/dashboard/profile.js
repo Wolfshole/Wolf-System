@@ -55,6 +55,10 @@ export async function POST({ request, url }) {
     language === "en" ? "Your dashboard preferences have been saved." : "Deine persönlichen Dashboard-Einstellungen wurden gespeichert.",
   );
 
+  if (request.headers.get("x-wolf-autosave") === "true") {
+    return Response.json({ ok: true });
+  }
+
   return new Response(null, {
     status: 303,
     headers: {

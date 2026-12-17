@@ -107,7 +107,6 @@ const enabledFeatures = {
       <section id="abwesenheit" class="team-card">
         <div class="section-heading">
           <div><span class="card-icon">◷</span><div><h2>Abwesenheit</h2><p>Melde eine vorübergehend eingeschränkte Verfügbarkeit.</p></div></div>
-          <span class="feature-state" data-feature-state="absences">Aktiv</span>
         </div>
         {enabledFeatures.absences ? (
           <form data-team-action="availability">
@@ -150,6 +149,69 @@ const enabledFeatures = {
           </section>
         ) : null}
       </>
+    ) : null}
+
+    {canLead ? (
+      <dialog class="post-dialog" data-post-dialog>
+        <form class="post-dialog-form" data-post-form>
+          <header class="post-dialog-head">
+            <h2>Neuer Post</h2>
+            <button type="button" class="post-dialog-close" data-post-close aria-label="Schließen">✕</button>
+          </header>
+          <div class="post-dialog-body">
+            <div class="post-grid">
+              <label class="post-field">
+                <span class="post-label">Titel</span>
+                <span class="post-input-wrap">
+                  <input name="title" maxlength="255" placeholder="Worum geht es?" required data-post-title />
+                  <span class="post-counter" data-post-counter>0 / 255</span>
+                </span>
+              </label>
+              <label class="post-field">
+                <span class="post-label">Art</span>
+                <select name="postType" data-post-type>
+                  <option value="information">ⓘ Information</option>
+                  <option value="warning">△ Warnung</option>
+                  <option value="other">▤ Anderes</option>
+                </select>
+              </label>
+            </div>
+            <div class="post-field post-field-audience">
+              <span class="post-label">Zielgruppe</span>
+              <div class="post-segment" data-post-audience role="radiogroup" aria-label="Zielgruppe">
+                <button type="button" class="is-active" data-audience="team" aria-pressed="true">Team</button>
+                <button type="button" data-audience="external" aria-pressed="false">Nicht-Team</button>
+              </div>
+            </div>
+            <div class="post-field">
+              <span class="post-label">Beitrag</span>
+              <div class="post-editor">
+                <div class="post-toolbar" data-post-toolbar>
+                  <button type="button" data-post-cmd="undo" title="Rückgängig">↶</button>
+                  <button type="button" data-post-cmd="redo" title="Wiederholen">↷</button>
+                  <span class="post-toolbar-sep"></span>
+                  <button type="button" data-post-cmd="blockquote" title="Zitat">❝</button>
+                  <button type="button" data-post-cmd="insertUnorderedList" title="Aufzählung">•</button>
+                  <button type="button" data-post-cmd="insertOrderedList" title="Nummerierte Liste">1.</button>
+                  <span class="post-toolbar-sep"></span>
+                  <button type="button" data-post-cmd="bold" title="Fett">B</button>
+                  <button type="button" data-post-cmd="italic" title="Kursiv">I</button>
+                  <button type="button" data-post-cmd="underline" title="Unterstrichen">U</button>
+                  <span class="post-toolbar-sep"></span>
+                  <button type="button" data-post-cmd="removeFormat" title="Formatierung entfernen">✕</button>
+                </div>
+                <div class="post-editor-area" contenteditable="true" role="textbox" aria-multiline="true" data-post-editor data-placeholder="Schreib etwas … Tippe „/“ für Blöcke, „@“, um jemanden zu erwähnen, und „#“, um ein Dokument zu verlinken."></div>
+              </div>
+            </div>
+            <p class="post-hint"><span aria-hidden="true">◔</span> Alle Mitglieder mit aktivierten Benachrichtigungen bekommen eine Push-Nachricht.</p>
+          </div>
+          <footer class="post-dialog-foot">
+            <p class="form-status" data-post-status role="status"></p>
+            <button type="button" class="secondary-button" data-post-close>Abbrechen</button>
+            <button type="submit" class="primary-button post-submit"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13" /><path d="M22 2 15 22l-4-9-9-4Z" /></svg> Veröffentlichen</button>
+          </footer>
+        </form>
+      </dialog>
     ) : null}
   </main>
 </TeamDashboardLayout>
@@ -195,11 +257,29 @@ const enabledFeatures = {
             postList.append(el("span", "posts-empty-icon", "▤"), el("strong", "", "Noch keine Posts"), el("p", "", "Teile Neuigkeiten, Regeln oder Hinweise mit deinem Team."));
           } else {
             postList.classList.remove("posts-empty");
-            posts.forEach((post) => {
-              const article = el("article", "data-row");
-              article.append(el("div", "row-info", ""));
-              article.firstChild.append(el("strong", "", post.title), el("span", "", post.body));
-              postList.append(article);
+            const groups = [
+              { key: "team", label: "Team", items: posts.filter((post) => (post.metadata?.audience || "team") !== "external") },
+              { key: "external", label: "Nicht-Team", items: posts.filter((post) => (post.metadata?.audience || "team") === "external") },
+            ];
+            groups.forEach((group) => {
+              if (!group.items.length) return;
+              const groupNode = el("section", `post-group post-group-${group.key}`, "");
+              groupNode.append(el("h3", "post-group-title", group.label));
+              const groupList = el("div", "post-group-list", "");
+              group.items.forEach((post) => {
+                const article = el("article", "data-row post-row");
+                const info = el("div", "row-info");
+                const head = el("div", "post-row-head");
+                head.append(el("strong", "", post.title), el("span", `post-type post-type-${post.metadata?.postType || "information"}`, postTypeLabels[post.metadata?.postType] || "Information"));
+                info.append(head);
+                const bodyNode = el("div", "post-row-body", "");
+                bodyNode.append(sanitizePost(post.body));
+                info.append(bodyNode);
+                article.append(info);
+                groupList.append(article);
+              });
+              groupNode.append(groupList);
+              postList.append(groupNode);
             });
           }
         }
@@ -219,7 +299,7 @@ const enabledFeatures = {
           const info = el("div", "row-info");
           info.append(el("strong", "", escapeText(member.username)));
           const rankId = member.roles.find((id) => data.config.rankRoleIds.includes(id));
-          info.append(el("span", "", rankNames[rankId] || "Teamleitung"));
+          info.append(el("span", "", roleNames[rankId] || "Teamleitung"));
           const availability = member.status.status === "limited"
             ? `Eingeschränkt verfügbar${member.status.note ? ` · ${member.status.note}` : ""}`
             : "Verfügbar";
@@ -235,17 +315,23 @@ const enabledFeatures = {
             rank.value = rankId || "";
             const save = el("button", "secondary-button", "Rang speichern");
             save.type = "button";
-            save.onclick = async () => {
-              save.disabled = true;
+            const saveRank = async () => {
               try {
                 await send({ action: "change_rank", userId: member.userId, rankRoleId: rank.value });
                 await refresh();
               } catch (error) {
-                window.alert(error.message);
+                window.alert(error instanceof Error ? error.message : "Rang konnte nicht gespeichert werden.");
+              }
+            };
+            save.onclick = async () => {
+              save.disabled = true;
+              try {
+                await saveRank();
               } finally {
                 save.disabled = false;
               }
             };
+            rank.addEventListener("change", () => void saveRank());
             controls.append(rank, save);
             row.append(controls);
           }
@@ -294,33 +380,114 @@ const enabledFeatures = {
         if (refreshStatus) refreshStatus.textContent = error instanceof Error ? error.message : "Laden fehlgeschlagen.";
       }
     };
-    root.querySelector("[data-new-post]")?.addEventListener("click", () => {
-      let form = root.querySelector("[data-post-form]");
-      if (form) { form.remove(); return; }
-      form = document.createElement("form"); form.dataset.postForm = ""; form.className = "team-card";
-      const title = document.createElement("input"); title.name = "title"; title.placeholder = "Titel"; title.maxLength = 160; title.required = true;
-      const body = document.createElement("textarea"); body.name = "body"; body.placeholder = "Nachricht an das Team"; body.maxLength = 10000; body.required = true;
-      const submit = el("button", "primary-button", "Post veröffentlichen"); submit.type = "submit";
-      const message = el("p", "form-status", ""); message.setAttribute("role", "status");
-      form.append(title, body, submit, message); root.querySelector(".posts-card")?.append(form);
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault(); const values = new FormData(form);
-        try { await send({ action: "workspace_create", itemType: "post", title: values.get("title"), body: values.get("body") }); form.remove(); await refresh(); }
-        catch (error) { message.textContent = error.message; }
+    const postTypeLabels = { information: "Information", warning: "Warnung", other: "Anderes" };
+    const allowedPostTags = new Set(["B", "STRONG", "I", "EM", "U", "S", "STRIKE", "BR", "P", "DIV", "SPAN", "UL", "OL", "LI", "BLOCKQUOTE", "A"]);
+    const sanitizePost = (html) => {
+      const template = document.createElement("template");
+      template.innerHTML = String(html ?? "");
+      template.content.querySelectorAll("*").forEach((node) => {
+        if (!allowedPostTags.has(node.tagName)) {
+          node.replaceWith(...node.childNodes);
+          return;
+        }
+        [...node.attributes].forEach((attribute) => node.removeAttribute(attribute.name));
+        if (node.tagName === "A") {
+          node.setAttribute("target", "_blank");
+          node.setAttribute("rel", "noreferrer");
+        }
       });
-    });
+      return template.content;
+    };
+    const postDialog = root.querySelector("[data-post-dialog]");
+    if (postDialog) {
+      const postForm = postDialog.querySelector("[data-post-form]");
+      const titleInput = postDialog.querySelector("[data-post-title]");
+      const counter = postDialog.querySelector("[data-post-counter]");
+      const editor = postDialog.querySelector("[data-post-editor]");
+      const statusOutput = postDialog.querySelector("[data-post-status]");
+      const submitButton = postForm.querySelector('button[type="submit"]');
+      const audienceGroup = postDialog.querySelector("[data-post-audience]");
+      let audience = "team";
+      const setAudience = (value) => {
+        audience = value;
+        audienceGroup.querySelectorAll("button").forEach((button) => {
+          const active = button.dataset.audience === value;
+          button.classList.toggle("is-active", active);
+          button.setAttribute("aria-pressed", String(active));
+        });
+      };
+      audienceGroup.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-audience]");
+        if (button) setAudience(button.dataset.audience);
+      });
+      const syncCounter = () => { counter.textContent = `${titleInput.value.length} / 255`; };
+      const closePost = () => {
+        postDialog.close();
+        postForm.reset();
+        editor.innerHTML = "";
+        statusOutput.textContent = "";
+        submitButton.disabled = false;
+        setAudience("team");
+        syncCounter();
+      };
+      root.querySelector("[data-new-post]")?.addEventListener("click", () => {
+        statusOutput.textContent = "";
+        syncCounter();
+        postDialog.showModal();
+        titleInput.focus();
+      });
+      postDialog.querySelectorAll("[data-post-close]").forEach((button) => button.addEventListener("click", closePost));
+      postDialog.addEventListener("click", (event) => { if (event.target === postDialog) closePost(); });
+      titleInput.addEventListener("input", syncCounter);
+      postDialog.querySelector("[data-post-toolbar]")?.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-post-cmd]");
+        if (!button) return;
+        event.preventDefault();
+        editor.focus();
+        const command = button.dataset.postCmd;
+        if (command === "blockquote") document.execCommand("formatBlock", false, "blockquote");
+        else document.execCommand(command, false, null);
+      });
+      postForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const title = titleInput.value.trim();
+        const body = editor.innerHTML.trim();
+        if (!title) { statusOutput.textContent = "Bitte einen Titel angeben."; return; }
+        if (!editor.textContent.trim()) { statusOutput.textContent = "Bitte einen Beitrag schreiben."; return; }
+        submitButton.disabled = true;
+        try {
+          await send({ action: "workspace_create", itemType: "post", title, body, metadata: { postType: postDialog.querySelector("[data-post-type]").value, audience } });
+          closePost();
+          await refresh();
+        } catch (error) {
+          statusOutput.textContent = error instanceof Error ? error.message : "Konnte nicht veröffentlicht werden.";
+          submitButton.disabled = false;
+        }
+      });
+    }
 
     root.querySelectorAll('form[data-team-action="availability"]').forEach((form) => {
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
+      let timer;
+      const saveAvailability = async () => {
         const values = new FormData(form);
         try {
           await send({ action: "availability", status: values.get("status"), note: values.get("note") });
           status(form, "Verfügbarkeit gespeichert.");
-          await refresh();
         } catch (error) {
           status(form, error instanceof Error ? error.message : "Speichern fehlgeschlagen.");
         }
+      };
+      const schedule = () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => void saveAvailability(), 700);
+      };
+      form.addEventListener("input", schedule);
+      form.addEventListener("change", schedule);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        window.clearTimeout(timer);
+        await saveAvailability();
+        await refresh();
       });
     });
     void refresh();
@@ -346,10 +513,59 @@ const enabledFeatures = {
   .posts-heading p { margin: 5px 0 0; color: #9899a5; font-size: 10px; }
   .posts-card .primary-button { min-height: 31px; padding: 0 10px; border-radius: 6px; font-size: 10px; }
   .posts-card .primary-button:disabled { opacity: .9; cursor: not-allowed; }
+  .posts-card [data-post-list]:not(.posts-empty) { display: grid; gap: 8px; padding: 14px 18px; }
+  :global(.post-row-head) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  :global(.post-type) { padding: 2px 7px; border-radius: 999px; font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  :global(.post-type-information) { color: #a9c8ff; background: #1d2740; }
+  :global(.post-type-warning) { color: #f2c98a; background: #3a2d16; }
+  :global(.post-type-other) { color: #c9c6d6; background: #26242f; }
+  :global(.post-row-body) { line-height: 1.55; }
+  :global(.post-group) { display: grid; gap: 8px; }
+  :global(.post-group + .post-group) { margin-top: 16px; }
+  :global(.post-group-title) { display: flex; align-items: center; gap: 8px; margin: 0; color: #a9a6b8; font-size: 10px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+  :global(.post-group-title::before) { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #6d5cd8; }
+  :global(.post-group-external .post-group-title::before) { background: #e8b34f; }
+  :global(.post-group-list) { display: grid; gap: 8px; }
+  .post-dialog { width: min(720px, calc(100vw - 32px)); padding: 0; border: 1px solid #322f3d; border-radius: 12px; color: #e6e2ef; background: #15151a; box-shadow: 0 40px 90px #00000099; }
+  .post-dialog::backdrop { background: #050508cc; }
+  .post-dialog-form { display: flex; flex-direction: column; max-height: min(88vh, 780px); }
+  .post-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 20px; border-bottom: 1px solid #26242f; }
+  .post-dialog-head h2 { margin: 0; font-size: 16px; }
+  .post-dialog-close { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid #302e3a; border-radius: 7px; color: #b9b5c6; background: #201f28; font: inherit; font-size: 12px; cursor: pointer; }
+  .post-dialog-close:hover { color: #fff; background: #2a2833; }
+  .post-dialog-body { display: grid; gap: 14px; padding: 18px 20px; overflow-y: auto; }
+  .post-grid { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 12px; }
+  .post-field { display: grid; gap: 7px; }
+  .post-label { color: #cfcbdb; font-size: 11px; font-weight: 650; }
+  .post-field-audience { justify-items: start; }
+  .post-segment { display: inline-flex; padding: 3px; border: 1px solid #34323f; border-radius: 9px; background: #101015; }
+  .post-segment button { min-height: 30px; padding: 0 16px; border: 0; border-radius: 7px; color: #b3afc2; background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
+  .post-segment button.is-active { color: #f7f4ff; background: #5e4d9d; }
+  .post-input-wrap { position: relative; display: block; }
+  .post-dialog input { width: 100%; min-height: 40px; padding: 9px 12px; border: 1px solid #34323f; border-radius: 8px; color: #e6e2ef; background: #101015; font: inherit; font-size: 12px; }
+  .post-dialog select { width: 100%; min-height: 40px; padding: 9px 12px; border: 1px solid #34323f; border-radius: 8px; color: #e6e2ef; background: #101015; font: inherit; font-size: 12px; }
+  .post-input-wrap input { padding-right: 74px; }
+  .post-counter { position: absolute; top: 50%; right: 12px; color: #7c7a88; font-size: 10px; transform: translateY(-50%); }
+  .post-dialog input:focus, .post-dialog select:focus { border-color: #6d5cd8; outline: 0; box-shadow: 0 0 0 3px #6d5cd822; }
+  .post-editor { overflow: hidden; border: 1px solid #34323f; border-radius: 8px; background: #101015; }
+  .post-toolbar { display: flex; align-items: center; gap: 3px; padding: 7px 8px; border-bottom: 1px solid #26242f; }
+  .post-toolbar button { min-width: 26px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; color: #b6b2c4; background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
+  .post-toolbar button:hover { color: #fff; background: #24222d; }
+  .post-toolbar-sep { width: 1px; height: 16px; margin: 0 3px; background: #2f2d39; }
+  .post-editor-area { min-height: 150px; max-height: 320px; padding: 12px 13px; overflow-y: auto; color: #e6e2ef; font-size: 12px; line-height: 1.6; outline: 0; }
+  .post-editor-area:empty::before { content: attr(data-placeholder); color: #6f6d7b; }
+  .post-editor-area blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid #4a4658; color: #b8b4c6; }
+  .post-editor-area ul, .post-editor-area ol { margin: 6px 0; padding-left: 22px; }
+  .post-hint { display: flex; align-items: center; gap: 7px; margin: 0; color: #8b8997; font-size: 10px; }
+  .post-dialog-foot { display: flex; align-items: center; gap: 10px; padding: 15px 20px; border-top: 1px solid #26242f; }
+  .post-dialog-foot .form-status { margin: 0 auto 0 0; }
+  .post-dialog-foot .secondary-button, .post-dialog-foot .primary-button { min-height: 36px; padding: 0 16px; font-size: 11px; }
+  .post-submit { display: inline-flex; align-items: center; gap: 7px; }
+  @media (max-width: 620px) { .post-grid { grid-template-columns: minmax(0, 1fr); } }
   .posts-empty { display: grid; min-height: 145px; justify-items: center; align-content: center; padding: 20px; border-top: 1px solid #ffffff12; text-align: center; }
-  .posts-empty-icon { display: grid; width: 34px; height: 34px; margin-bottom: 8px; place-items: center; border: 1px solid #ffffff18; border-radius: 50%; color: #a4a4b0; background: #1b1c23; }
-  .posts-empty strong { color: #dedee6; font-size: 12px; }
-  .posts-empty p { max-width: 220px; margin: 6px 0 0; color: #999ba6; font-size: 10px; line-height: 1.5; }
+  :global(.posts-empty-icon) { display: grid; width: 34px; height: 34px; margin-bottom: 8px; place-items: center; border: 1px solid #ffffff18; border-radius: 50%; color: #a4a4b0; background: #1b1c23; }
+  :global(.posts-empty strong) { color: #dedee6; font-size: 12px; }
+  :global(.posts-empty p) { max-width: 220px; margin: 6px 0 0; color: #999ba6; font-size: 10px; line-height: 1.5; }
   .leadership-card { display: grid; gap: 7px; padding: 8px; }
   .leadership-card .posts-heading { padding: 9px 9px 12px; }
   .leadership-link { display: flex; min-width: 0; align-items: center; gap: 9px; padding: 10px; border: 1px solid #ffffff0f; border-radius: 7px; color: inherit; background: #15161d; text-decoration: none; }
@@ -362,29 +578,28 @@ const enabledFeatures = {
   .leadership-link small { color: #989aa5; font-size: 9px; }
   .leadership-link > b { color: #858794; font-size: 17px; font-weight: 400; }
   .team-overview-grid { display: grid; grid-template-columns: minmax(270px, .7fr) minmax(0, 1.3fr); gap: 14px; align-items: start; }
-  .team-card { min-width: 0; padding: 18px; border: 1px solid #2d2e37; border-radius: 11px; background: linear-gradient(145deg, #191a22, #15161c); }
+  :global(.team-card) { min-width: 0; padding: 18px; border: 1px solid #2d2e37; border-radius: 11px; background: linear-gradient(145deg, #191a22, #15161c); }
   .full-card { display: grid; gap: 13px; }
   .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
   .section-heading > div { display: flex; align-items: center; gap: 11px; }
   .card-icon { width: 36px; height: 36px; flex: 0 0 36px; display: grid; place-items: center; border-radius: 9px; color: #a995ed; background: #242132; font-size: 16px; }
   .team-card h2 { margin: 0; font-size: 14px; }
-  .team-card form { display: grid; gap: 8px; }
-  .team-card label { margin-top: 7px; color: #c1bdca; font-size: 10px; }
-  .team-card textarea, .team-card select { width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid #34323f; border-radius: 7px; color: #e6e2ef; background: #15151d; font: inherit; font-size: 10px; }
-  .team-card textarea { min-height: 78px; resize: vertical; }
-  .primary-button, .secondary-button { min-height: 33px; padding: 0 11px; border: 1px solid #765fc0; border-radius: 7px; color: #f7f4ff; background: #5e4d9d; font: inherit; font-size: 10px; cursor: pointer; }
-  .secondary-button { border-color: #3a3748; color: #d6d2e0; background: #22212b; }
-  .form-status { min-height: 14px; margin: 3px 0; color: #b8e4c4; font-size: 10px; }
+  :global(.team-card form) { display: grid; gap: 8px; }
+  :global(.team-card label) { margin-top: 7px; color: #c1bdca; font-size: 10px; }
+  :global(.team-card textarea), :global(.team-card select) { width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid #34323f; border-radius: 7px; color: #e6e2ef; background: #15151d; font: inherit; font-size: 10px; }
+  :global(.team-card textarea) { min-height: 78px; resize: vertical; }
+  :global(.primary-button), :global(.secondary-button) { min-height: 33px; padding: 0 11px; border: 1px solid #765fc0; border-radius: 7px; color: #f7f4ff; background: #5e4d9d; font: inherit; font-size: 10px; cursor: pointer; }
+  :global(.secondary-button) { border-color: #3a3748; color: #d6d2e0; background: #22212b; }
+  :global(.form-status) { min-height: 14px; margin: 3px 0; color: #b8e4c4; font-size: 10px; }
   .data-list { display: grid; gap: 8px; }
-  .data-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 11px; border: 1px solid #30313b; border-radius: 8px; background: #14151b; font-size: 10px; }
-  .row-info { display: grid; min-width: 0; gap: 4px; }
-  .row-info strong { color: #e0dde8; }
-  .row-info span, .row-info small, .data-row > span { color: #93919f; line-height: 1.5; overflow-wrap: anywhere; }
-  .row-controls { display: flex; gap: 7px; }
-  .data-row select { width: auto; min-width: 150px; }
+  :global(.data-row) { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 11px; border: 1px solid #30313b; border-radius: 8px; background: #14151b; font-size: 10px; }
+  :global(.row-info) { display: grid; min-width: 0; gap: 4px; }
+  :global(.row-info strong) { color: #e0dde8; }
+  :global(.row-info span), :global(.row-info small), :global(.data-row > span) { color: #93919f; line-height: 1.5; overflow-wrap: anywhere; }
+  :global(.row-controls) { display: flex; gap: 7px; }
+  :global(.data-row select) { width: auto; min-width: 150px; }
   .application-row { align-items: flex-start; flex-wrap: wrap; }
-  .muted { color: #8d8b98; font-size: 10px; line-height: 1.6; }
-  .feature-state { padding: 4px 7px; border-radius: 5px; color: #78d6a0; background: #183125; font-size: 9px; }
+  :global(.muted) { color: #8d8b98; font-size: 10px; line-height: 1.6; }
   @media (max-width: 900px) { .home-dashboard-grid { grid-template-columns: minmax(0, 1fr); } .leadership-card { grid-template-columns: repeat(2, minmax(0, 1fr)); } .leadership-card .posts-heading { grid-column: 1 / -1; } }
-  @media (max-width: 760px) { .team-overview-grid { grid-template-columns: 1fr; } .team-site-header { align-items: flex-start; flex-direction: column; } .team-tabs { overflow-x: auto; } .team-tabs a { white-space: nowrap; } .data-row { align-items: stretch; flex-direction: column; } .row-controls { flex-direction: column; } .data-row select { width: 100%; } .section-heading { flex-direction: column; } .leadership-card { grid-template-columns: minmax(0, 1fr); } .leadership-card .posts-heading { grid-column: auto; } }
+  @media (max-width: 760px) { .team-overview-grid { grid-template-columns: 1fr; } .team-site-header { align-items: flex-start; flex-direction: column; } .team-tabs { overflow-x: auto; } .team-tabs a { white-space: nowrap; } :global(.data-row) { align-items: stretch; flex-direction: column; } :global(.row-controls) { flex-direction: column; } :global(.data-row select) { width: 100%; } .section-heading { flex-direction: column; } .leadership-card { grid-template-columns: minmax(0, 1fr); } .leadership-card .posts-heading { grid-column: auto; } }
 </style>

@@ -1,5 +1,7 @@
 ---
 import { translator } from "../lib/i18n.mjs";
+import { APP_VERSION } from "../lib/version.mjs";
+import VersionBanner from "./VersionBanner.astro";
 
 const {
   user,
@@ -62,6 +64,9 @@ const avatarUrl = user.avatar
     <meta name="theme-color" content="#101116" />
     <link rel="icon" type="image/png" href="/wolf-icon.png" />
     <title>{title} — Wolf Dashboard</title>
+    <script is:inline>
+      try { if (localStorage.getItem("wolf:sidebar-collapsed") === "1") document.documentElement.classList.add("sidebar-collapsed"); } catch {}
+    </script>
   </head>
   <body>
     <div class="dashboard">
@@ -70,6 +75,9 @@ const avatarUrl = user.avatar
           <img class="brand-icon" src="/wolf-icon.png" alt="" />
           <span>Wolf<span class="brand-dot">.</span></span>
         </a>
+        <button type="button" class="sidebar-toggle" data-sidebar-toggle aria-label="Seitenleiste ein- oder ausklappen" aria-expanded="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3.5" /><path d="M9.5 4.5v15" /></svg>
+        </button>
         <a class:list={["nav-link", { active: !guild }]} href="/dashboard">
           <span class="nav-icon">⠿</span> {t("dashboard")}
         </a>
@@ -177,6 +185,40 @@ const avatarUrl = user.avatar
         </footer>
       </main>
     </div>
+    <script>
+      const toggle = document.querySelector("[data-sidebar-toggle]");
+      const root = document.documentElement;
+      const applyCollapsed = (collapsed) => {
+        root.classList.toggle("sidebar-collapsed", collapsed);
+        if (toggle) toggle.setAttribute("aria-expanded", String(!collapsed));
+        try { localStorage.setItem("wolf:sidebar-collapsed", collapsed ? "1" : "0"); } catch {}
+      };
+      if (toggle) {
+        applyCollapsed(root.classList.contains("sidebar-collapsed"));
+        toggle.addEventListener("click", () => applyCollapsed(!root.classList.contains("sidebar-collapsed")));
+      }
+    </script>
+    <aside class="save-toast" data-save-toast role="status" aria-live="polite">
+      <span class="save-toast-icon" aria-hidden="true">✓</span>
+      <strong data-save-toast-title>{t("savedToastTitle")}</strong>
+    </aside>
+    <script>
+      const saveToast = document.querySelector("[data-save-toast]");
+      if (saveToast) {
+        let saveToastTimer;
+        document.addEventListener("wolf:saved", () => {
+          saveToast.classList.add("is-visible");
+          window.clearTimeout(saveToastTimer);
+          saveToastTimer = window.setTimeout(() => saveToast.classList.remove("is-visible"), 2400);
+        });
+      }
+    </script>
+    <VersionBanner
+      version={APP_VERSION}
+      title={t("versionBannerTitle")}
+      text={t("versionBannerText")}
+      installLabel={t("versionBannerInstall")}
+    />
   </body>
 </html>
 
@@ -191,7 +233,7 @@ const avatarUrl = user.avatar
     -webkit-font-smoothing: antialiased;
   }
   :global(a) { color: inherit; text-decoration: none; }
-  .dashboard { min-height: 100vh; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+  .dashboard { min-height: 100vh; display: grid; grid-template-columns: 248px minmax(0, 1fr); transition: grid-template-columns 180ms ease; }
   .sidebar {
     position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column;
     padding: 18px 12px 12px; border-right: 1px solid #25262d; background: #101116;
@@ -218,6 +260,24 @@ const avatarUrl = user.avatar
   .module-nav { min-height: 0; overflow-y: auto; scrollbar-color: #33313c transparent; scrollbar-width: thin; }
   .module-nav .nav-link { min-height: 34px; font-size: 11px; }
   .sidebar-bottom { margin-top: auto; padding: 12px 3px 0; border-top: 1px solid #272830; }
+  .sidebar-toggle { position: absolute; top: 26px; right: 12px; z-index: 4; display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border: 1px solid #30313b; border-radius: 8px; color: #aaa7b5; background: #17181f; cursor: pointer; }
+  .sidebar-toggle:hover { color: #e6deff; border-color: #63518c; }
+  .sidebar-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+  @media (min-width: 761px) {
+    :global(html.sidebar-collapsed) .dashboard { grid-template-columns: 90px minmax(0, 1fr); }
+    :global(html.sidebar-collapsed) .sidebar { padding: 18px 12px 12px; }
+    :global(html.sidebar-collapsed) .brand { padding: 0; }
+    :global(html.sidebar-collapsed) .brand > span { display: none; }
+    :global(html.sidebar-collapsed) .nav-link { justify-content: center; gap: 0; font-size: 0; }
+    :global(html.sidebar-collapsed) .module-nav .nav-link { justify-content: center; gap: 0; font-size: 0; }
+    :global(html.sidebar-collapsed) .nav-caption { display: none; }
+    :global(html.sidebar-collapsed) .server-label { justify-content: center; padding: 0; }
+    :global(html.sidebar-collapsed) .server-name,
+    :global(html.sidebar-collapsed) .server-switch { display: none; }
+    :global(html.sidebar-collapsed) .account-actions { flex-direction: column; align-items: center; }
+    :global(html.sidebar-collapsed) .account { justify-content: center; padding: 3px; }
+    :global(html.sidebar-collapsed) .account > span { display: none; }
+  }
   .account { display: flex; align-items: center; gap: 9px; padding: 5px 7px 10px; color: #d6d4dc; font-size: 11px; font-weight: 650; }
   .account img { width: 26px; height: 26px; border-radius: 50%; }
   .account-actions { display: flex; align-items: center; gap: 8px; }
@@ -247,6 +307,7 @@ const avatarUrl = user.avatar
     .dashboard { display: block; }
     .sidebar { position: static; width: 100%; height: auto; padding: 8px 14px; border-right: 0; border-bottom: 1px solid #25262d; }
     .sidebar > .brand, .sidebar > .nav-link, .sidebar > .server-label, .sidebar > .server-overview, .sidebar > .nav-caption, .sidebar > .module-nav { display: none; }
+    .sidebar-toggle { display: none; }
     .sidebar-bottom { display: none; }
     .main { min-height: calc(100vh - 57px); padding: 0 20px 40px; }
     .legal-footer { margin-top: 32px; }
@@ -318,4 +379,20 @@ const avatarUrl = user.avatar
     :global(html[data-theme="system"]) .mobile-menu nav { border-color: #dedee5; background: #fff; }
     :global(html[data-theme="system"]) .mobile-menu nav a { color: #55535e; }
   }
+  .save-toast {
+    position: fixed; z-index: 3000; right: 18px; bottom: 18px;
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 16px; border: 1px solid #3f7f58; border-radius: 10px;
+    color: #eaf6ee; background: linear-gradient(110deg, #1b2a22, #161a1d);
+    box-shadow: 0 16px 40px #00000075;
+    opacity: 0; transform: translateY(12px); pointer-events: none;
+    transition: opacity 200ms ease, transform 200ms ease;
+  }
+  .save-toast.is-visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  .save-toast-icon {
+    display: grid; width: 24px; height: 24px; flex: 0 0 24px; place-items: center;
+    border-radius: 50%; color: #7fe0a6; background: #21362a; font-size: 13px;
+  }
+  .save-toast strong { font-size: 12px; font-weight: 650; }
+  @media (max-width: 560px) { .save-toast { right: 12px; bottom: 12px; left: 12px; } }
 </style>

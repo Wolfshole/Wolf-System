@@ -228,7 +228,7 @@ const value = (name, fallback = "") => panelSettings[name] ?? fallback;
     };
     const index = categories.findIndex((item) => item.id === editingCategoryId);
     if (index >= 0) categories[index] = entry; else categories.push(entry);
-    renderCollections(); categoryDialog.close();
+    renderCollections(); scheduleSave(); categoryDialog.close();
   });
   document.querySelector("[data-snippet-save]")?.addEventListener("click", () => {
     const nameInput = snippetDialog.querySelector("[data-snippet-name]");
@@ -237,11 +237,11 @@ const value = (name, fallback = "") => panelSettings[name] ?? fallback;
     const entry = { id: editingSnippetId || crypto.randomUUID(), name: nameInput.value.trim(), content: contentInput.value.trim() };
     const index = snippets.findIndex((item) => item.id === editingSnippetId);
     if (index >= 0) snippets[index] = entry; else snippets.push(entry);
-    renderCollections(); snippetDialog.close();
+    renderCollections(); scheduleSave(); snippetDialog.close();
   });
   form.querySelector("[data-sort-categories]")?.addEventListener("click", () => {
     categories = [...categories].sort((a, b) => a.name.localeCompare(b.name, "de"));
-    renderCollections();
+    renderCollections(); scheduleSave();
   });
   renderCollections();
   const collectSettings = () => {
@@ -263,9 +263,9 @@ const value = (name, fallback = "") => panelSettings[name] ?? fallback;
     form.querySelector("[name='transcript_channel_id']").value = form.querySelector("[name='transcript_channel_pick']")?.value || "";
     form.querySelector("[name='transcripts_enabled']").value = String(Boolean(form.querySelector("[data-transcripts-enabled]")?.checked));
   };
-  const submit = async (publish = false) => {
+  const submit = async (publish = false, silent = false) => {
     collectSettings();
-    if (!form.reportValidity()) return;
+    if (silent ? !form.checkValidity() : !form.reportValidity()) return;
     form.querySelector("[data-action]").value = publish ? "publish_panel" : "save_panel_config";
     status.textContent = "Wird gespeichert …";
     try {
@@ -279,6 +279,10 @@ const value = (name, fallback = "") => panelSettings[name] ?? fallback;
       form.querySelector("[data-action]").value = "save_panel_config";
     }
   };
+  let saveTimer;
+  const scheduleSave = () => { window.clearTimeout(saveTimer); saveTimer = window.setTimeout(() => void submit(false, true), 700); };
+  form?.addEventListener("input", scheduleSave);
+  form?.addEventListener("change", scheduleSave);
   form?.querySelector("[data-save]")?.addEventListener("click", () => void submit());
   form?.querySelector("[data-publish]")?.addEventListener("click", () => void submit(true));
   form?.querySelector(".delete-button")?.addEventListener("click", async () => {

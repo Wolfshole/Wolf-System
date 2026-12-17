@@ -1,4 +1,13 @@
 ---
+import { getBotGuilds } from "../lib/server/db.mjs";
+
+let guildCount = 0;
+try {
+  guildCount = (await getBotGuilds()).length;
+} catch {
+  guildCount = 0;
+}
+
 const features = [
   {
     number: "01",
@@ -79,6 +88,10 @@ const features = [
               <a class="button button-quiet" href="/api/bot/invite">
                 Wolf einladen <span aria-hidden="true">↗</span>
               </a>
+            </div>
+            <div class="hero-counter" data-guild-counter data-count={guildCount}>
+              <strong data-counter-value>0</strong>
+              <span><i class="counter-dot" aria-hidden="true"></i> Server nutzen Wolf</span>
             </div>
             <div class="hero-note">
               <span class="note-icon" aria-hidden="true">✦</span>
@@ -203,6 +216,49 @@ const features = [
         <span>© {new Date().getFullYear()} Wolf</span>
       </footer>
     </div>
+
+    <script>
+      const counter = document.querySelector("[data-guild-counter]");
+      if (counter) {
+        const valueEl = counter.querySelector("[data-counter-value]");
+
+        const animateTo = (value) => {
+          const start = Number((valueEl.textContent || "0").replace(/\./g, "")) || 0;
+          const difference = value - start;
+          if (!difference) return;
+          const duration = 900;
+          const startedAt = performance.now();
+          const step = (now) => {
+            const progress = Math.min(1, (now - startedAt) / duration);
+            const eased = 1 - Math.pow(1 - progress, 3);
+            valueEl.textContent = Math.round(start + difference * eased).toLocaleString("de-DE");
+            if (progress < 1) requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        };
+
+        animateTo(Number(counter.dataset.count) || 0);
+
+        const refresh = async () => {
+          try {
+            const response = await fetch("/api/bot/stats", {
+              headers: { Accept: "application/json" },
+              cache: "no-store",
+            });
+            if (!response.ok) return;
+            const result = await response.json();
+            if (typeof result?.guilds === "number") animateTo(result.guilds);
+          } catch {
+            // Bei fehlender Verbindung beim nächsten Versuch erneut prüfen.
+          }
+        };
+
+        window.setInterval(() => void refresh(), 60_000);
+        document.addEventListener("visibilitychange", () => {
+          if (!document.hidden) void refresh();
+        });
+      }
+    </script>
   </body>
 </html>
 
@@ -416,11 +472,46 @@ const features = [
     border-color: rgba(255, 255, 255, 0.28);
   }
 
+  .hero-counter {
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+    margin-top: 30px;
+    padding: 10px 15px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  .hero-counter strong {
+    color: #fff;
+    font-size: 22px;
+    font-weight: 760;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hero-counter span {
+    color: #918f9c;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .counter-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: #65d8a1;
+    box-shadow: 0 0 8px rgba(101, 216, 161, 0.6);
+  }
+
   .hero-note {
     display: flex;
     align-items: center;
     gap: 9px;
-    margin-top: 33px;
+    margin-top: 15px;
     color: #777583;
     font-size: 11px;
   }

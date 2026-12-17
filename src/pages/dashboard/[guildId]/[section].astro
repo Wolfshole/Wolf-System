@@ -198,6 +198,40 @@ const ticketErrorKey = {
   discord: "ticketErrorDiscord",
 }[Astro.url.searchParams.get("ticketError")];
 const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
+
+// Auswahl für die Zeitzone. Eine bereits gespeicherte, hier nicht gelistete
+// Zone wird automatisch vorangestellt, damit die Auswahl erhalten bleibt.
+const timezoneOptions = [
+  "Europe/Berlin",
+  "Europe/Vienna",
+  "Europe/Zurich",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Madrid",
+  "Europe/Rome",
+  "Europe/Amsterdam",
+  "Europe/Warsaw",
+  "Europe/Stockholm",
+  "Europe/Moscow",
+  "UTC",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Sao_Paulo",
+  "Asia/Dubai",
+  "Asia/Kolkata",
+  "Asia/Shanghai",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+];
+const timezoneChoices = settings.timezone && !timezoneOptions.includes(settings.timezone)
+  ? [settings.timezone, ...timezoneOptions]
+  : timezoneOptions;
+// Support-Einladung und Dokumentations-Link bei Bedarf hier anpassen.
+const supportUrl = "https://discord.gg/GhKNTaJWbb";
+const documentationUrl = "https://discord.gg/GhKNTaJWbb";
 ---
 
 <DashboardLayout
@@ -217,7 +251,23 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
         <h1>{title}</h1>
         <p>{section === "willkommen" ? (preferences.language === "en" ? "Welcome new members and send a message when they leave." : "Begrüße neue Mitglieder und verabschiede sie mit einer eigenen Nachricht.") : section === "logging" ? t("loggingDescription") : section === "api" ? t("apiDescription") : section === "uebersicht" ? t("moduleOverview") : section === "moderation" ? t("moderationOverview") : section === "ticket" ? t("ticketDescription") : section === "teamverwaltung" ? "Team, Verfügbarkeit, Bewerbungen, Ränge und Ticketzuweisungen verwalten." : t("moduleComingSoon")}</p>
       </div>
-      {botIsInGuild ? <span class="bot-status"><i></i> {t("botConnected")}</span> : <span class="bot-status missing">{t("botNotInvited")}</span>}
+      {section === "uebersicht" && botIsInGuild ? (
+        <div class="server-chip">
+          <span class="server-chip-avatar">
+            {guild.icon
+              ? <img src={`https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=64`} alt="" />
+              : guild.name.slice(0, 1)}
+          </span>
+          <span class="server-chip-text">
+            <strong>{guild.name}</strong>
+            <small>{guild.id}</small>
+          </span>
+        </div>
+      ) : botIsInGuild ? (
+        <span class="bot-status"><i></i> {t("botConnected")}</span>
+      ) : (
+        <span class="bot-status missing">{t("botNotInvited")}</span>
+      )}
     </div>
 
     {!botIsInGuild ? (
@@ -263,8 +313,8 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
                   </div>
                   <p>{feature.description}</p>
                   <div class="team-feature-actions">
-                    {feature.configurable ? <a href={feature.key === "careers" ? `/dashboard/${guildId}/laufbahnen` : feature.key === "custom_domain" ? `/dashboard/${guildId}/team-domain` : feature.key === "custom_links" ? `/dashboard/${guildId}/team-links` : `/team-dashboard/${guildId}/tour`}>⚙ Einrichten</a> : null}
-                    {feature.phase === "active" && feature.key !== "custom_domain" ? <a href={`/team-dashboard/${guildId}${feature.dashboardSection ? `/${feature.dashboardSection}` : ""}`} target="_blank" rel="noreferrer">↗ {feature.dashboardSection ? "Öffnen" : "Im Team-Dashboard öffnen"}</a> : null}
+                    {feature.configurable ? <a href={feature.key === "team_profile" ? `/dashboard/${guildId}/team` : feature.key === "careers" ? `/dashboard/${guildId}/laufbahnen` : feature.key === "custom_domain" ? `/dashboard/${guildId}/team-domain` : feature.key === "custom_links" ? `/dashboard/${guildId}/team-links` : `/team-dashboard/${guildId}/tour`}>⚙ Einrichten</a> : null}
+                    {feature.phase === "active" && feature.key !== "custom_domain" && feature.key !== "custom_links" ? <a href={`/team-dashboard/${guildId}${feature.dashboardSection ? `/${feature.dashboardSection}` : ""}`} target="_blank" rel="noreferrer">↗ Im Team-Dashboard öffnen</a> : null}
                   </div>
                 </article>
               ))}
@@ -726,10 +776,71 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
         </section>
       </div>
     ) : section === "uebersicht" ? (
-      <div class="overview-grid">
-        <a class="overview-card" href={`/dashboard/${guildId}/willkommen`}><span class="overview-icon">✦</span><strong>{t("welcomeAndLeave")}</strong><small>{t("joinedAndLeft")}</small><span class="overview-arrow">→</span></a>
-        <a class="overview-card" href={`/dashboard/${guildId}/moderation`}><span class="overview-icon moderation-icon">⚒</span><strong>{t("moderation")}</strong><small>{t("moderationOverview")}</small><span class="overview-arrow">→</span></a>
-        <a class="overview-card" href={`/dashboard/${guildId}/logging`}><span class="overview-icon logging-icon">▤</span><strong>{t("logging")}</strong><small>{t("loggingDescription")}</small><span class="overview-arrow">→</span></a>
+      <div class="overview-layout">
+        <div class="settings-grid">
+          <form class="settings-card" action={`/api/dashboard/${guildId}`} method="POST" data-autosave-form>
+            <input type="hidden" name="settings_section" value="general" />
+            <div class="card-heading">
+              <span class="card-icon general-icon">⚙</span>
+              <div><h2>{t("generalSettings")}</h2><p>{t("generalSettingsDescription")}</p></div>
+            </div>
+            <label class="field-label" for="general-language">{t("language")}</label>
+            <CustomSelect
+              id="general-language"
+              name="language"
+              options={[
+                { value: "de", label: t("german") },
+                { value: "en", label: t("english") },
+              ]}
+              value={settings.language || "de"}
+              placeholder={t("language")}
+              emptyMessage={t("selectNoOptions")}
+            />
+            <p class="hint">{t("languageHint")}</p>
+            <label class="field-label" for="general-timezone">{t("timezone")}</label>
+            <div class="timezone-row">
+              <div class="timezone-select">
+                <CustomSelect
+                  id="general-timezone"
+                  name="timezone"
+                  options={[
+                    { value: "", label: t("selectTimezone") },
+                    ...timezoneChoices.map((zone) => ({ value: zone, label: zone })),
+                  ]}
+                  value={settings.timezone || ""}
+                  placeholder={t("selectTimezone")}
+                  emptyMessage={t("selectNoOptions")}
+                />
+              </div>
+              <button type="button" class="secondary-button timezone-detect" data-detect-timezone>⚙ <span>{t("detectTimezone")}</span></button>
+            </div>
+            <p class="hint">{t("timezoneHint")}</p>
+            <p
+              class="autosave-status"
+              data-autosave-status
+              data-ready={t("autoSaveReady")}
+              data-saving={t("autoSaveSaving")}
+              data-saved={t("autoSaveSaved")}
+              data-failed={t("autoSaveFailed")}
+              data-incomplete={t("autoSaveIncomplete")}
+              role="status"
+              aria-live="polite"
+            >{t("autoSaveReady")}</p>
+          </form>
+
+          <aside class="overview-side">
+            <section class="help-card">
+              <div class="help-heading"><span class="help-icon">☏</span><strong>{t("support")}</strong></div>
+              <p>{t("supportCardText")}</p>
+              <a class="secondary-button help-button" href={supportUrl} target="_blank" rel="noopener noreferrer">{t("supportCardButton")} <span>↗</span></a>
+            </section>
+            <section class="help-card">
+              <div class="help-heading"><span class="help-icon">▤</span><strong>{t("documentation")}</strong></div>
+              <p>{t("documentationText")}</p>
+              <a class="secondary-button help-button" href={documentationUrl} target="_blank" rel="noopener noreferrer">{t("documentationButton")} <span>↗</span></a>
+            </section>
+          </aside>
+        </div>
       </div>
     ) : (
       <section class="module-card planned-module">
@@ -792,6 +903,7 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
           } while (pendingSave);
 
           setStatus("saved");
+          document.dispatchEvent(new CustomEvent("wolf:saved"));
           return true;
         } catch (error) {
           console.error("[Dashboard] Automatisches Speichern fehlgeschlagen:", error);
@@ -831,6 +943,34 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
       }
       void save();
     });
+  });
+</script>
+
+<script>
+  const detectTimezoneButton = document.querySelector("[data-detect-timezone]");
+  detectTimezoneButton?.addEventListener("click", () => {
+    const form = detectTimezoneButton.closest("[data-autosave-form]");
+    const select = form?.querySelector("#general-timezone")?.closest("[data-custom-select]");
+    const valueInput = select?.querySelector("[data-select-value]");
+    const label = select?.querySelector("[data-select-label]");
+    if (!form || !valueInput || !label) return;
+
+    let timezone = "";
+    try {
+      timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch {
+      timezone = "";
+    }
+    if (!timezone) return;
+
+    valueInput.value = timezone;
+    label.textContent = timezone;
+    label.classList.remove("empty");
+    select.querySelector("[data-select-trigger]")?.removeAttribute("aria-invalid");
+    select.querySelectorAll("[role='option']").forEach((option) => {
+      option.setAttribute("aria-selected", String(option.dataset.optionValue === timezone));
+    });
+    valueInput.dispatchEvent(new Event("change", { bubbles: true }));
   });
 </script>
 
@@ -1270,7 +1410,13 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .bot-status { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; padding: 7px 9px; border: 1px solid #2b4938; border-radius: 6px; color: #80d5a5; background: #18251e; font-size: 8px; font-weight: 750; letter-spacing: .08em; }
   .bot-status i, .green-dot { width: 6px; height: 6px; border-radius: 50%; background: #6ed49d; box-shadow: 0 0 7px #3a9064; }
   .bot-status.missing { border-color: #4a3a2a; color: #e2b47c; background: #2a2119; }
-  .setup-card, .settings-card, .side-card, .module-card, .overview-card { border: 1px solid #292a33; border-radius: 11px; background: linear-gradient(145deg, #191a22, #15161c); }
+  .server-chip { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 10px; padding: 6px 13px 6px 6px; border: 1px solid #2c2d37; border-radius: 12px; background: linear-gradient(145deg, #191a22, #15161c); }
+  .server-chip-avatar { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; overflow: hidden; border-radius: 10px; background: #292a35; color: #d5c9ff; font-size: 14px; font-weight: 700; }
+  .server-chip-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .server-chip-text { display: flex; flex-direction: column; line-height: 1.25; }
+  .server-chip-text strong { max-width: 220px; overflow: hidden; color: #eeedf3; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .server-chip-text small { margin-top: 2px; color: #7b7985; font-size: 9px; font-variant-numeric: tabular-nums; }
+  .setup-card, .settings-card, .side-card, .module-card, .overview-card, .help-card { border: 1px solid #292a33; border-radius: 11px; background: linear-gradient(145deg, #191a22, #15161c); }
   .setup-card { display: flex; align-items: center; gap: 16px; padding: 21px; }
   .setup-icon, .card-icon, .overview-icon { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border-radius: 10px; color: #c6b3ff; background: #302642; font-size: 16px; }
   .setup-card h2, .settings-card h2, .module-card h2 { margin: 0 0 4px; font-size: 15px; }
@@ -1403,6 +1549,18 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   .logging-icon { color: #9bd9b3; background: #203329; }
   .overview-card strong { font-size: 12px; }
   .overview-card small { margin-top: 7px; padding-right: 9px; color: #85838f; font-size: 9px; line-height: 1.6; }
+  .help-card { padding: 20px; }
+  .help-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 13px; }
+  .help-heading strong { font-size: 13px; }
+  .help-icon { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; border-radius: 9px; color: #c6b3ff; background: #302642; font-size: 15px; }
+  .help-card p { margin: 0 0 16px; color: #94929f; font-size: 10px; line-height: 1.7; }
+  .help-button { width: 100%; gap: 8px; }
+  .general-icon { color: #b9a2ff; background: #262041; }
+  .overview-layout { display: grid; gap: 16px; }
+  .overview-side { display: grid; align-content: start; gap: 14px; }
+  .timezone-row { display: flex; align-items: center; gap: 9px; }
+  .timezone-select { flex: 1 1 auto; min-width: 0; }
+  .timezone-detect { min-height: 46px; flex: 0 0 auto; gap: 7px; }
   .overview-arrow { position: absolute; right: 16px; bottom: 14px; color: #a995ed; font-size: 15px; }
   .planned-label { margin-top: auto; padding-top: 12px; color: #debb86; font-size: 8px; font-weight: 750; letter-spacing: .08em; }
   .logging-event-list { margin: 15px 0 0; padding-left: 18px; color: #aaa8b4; font-size: 10px; line-height: 2; }
@@ -1496,5 +1654,5 @@ const ticketError = ticketErrorKey ? t(ticketErrorKey) : "";
   @media (max-width: 900px) { .team-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 650px) { .team-row { align-items: stretch; flex-direction: column; } .team-row-controls { align-items: stretch; flex-direction: column; } .team-row-controls select, .team-row > select { max-width: none; } }
   @media (max-width: 650px) { .team-feature-grid { grid-template-columns: 1fr; } .team-open-banner { flex-wrap: wrap; } .team-open-text { width: 100%; margin-left: 0; } .team-module-banner { align-items: flex-start; flex-wrap: wrap; } .team-module-banner button { margin-left: auto; } .team-setup-bar { flex-wrap: wrap; } .team-setup-bar span { width: 100%; margin: 0; } }
-  @media (max-width: 560px) { .page-heading { align-items: flex-start; flex-direction: column; } .setup-card { align-items: flex-start; flex-wrap: wrap; } .setup-card .primary-button { width: 100%; } .overview-grid { grid-template-columns: 1fr; } .form-actions { align-items: stretch; flex-direction: column; } .form-actions .primary-button { width: 100%; } .ticket-actions { flex-direction: column; } .ticket-actions button { width: 100%; } }
+  @media (max-width: 560px) { .page-heading { align-items: flex-start; flex-direction: column; } .setup-card { align-items: flex-start; flex-wrap: wrap; } .setup-card .primary-button { width: 100%; } .overview-grid { grid-template-columns: 1fr; } .timezone-row { align-items: stretch; flex-direction: column; } .timezone-detect { width: 100%; } .form-actions { align-items: stretch; flex-direction: column; } .form-actions .primary-button { width: 100%; } .ticket-actions { flex-direction: column; } .ticket-actions button { width: 100%; } }
 </style>

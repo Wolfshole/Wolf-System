@@ -50,9 +50,9 @@ const permissions = isAdmin || isLead ? allTeamPermissionKeys : permissionsForTe
 const features = { ...defaultTeamFeatures, ...(await getGuildTeamFeatures(guildId)) };
 const customLinks = features.custom_links ? savedCustomLinks : [];
 if (!features.team_profile && !isAdmin) return new Response("Das Team-Dashboard ist derzeit deaktiviert.", { status: 403 });
-const featureForSection = { kummerkasten: "concerns", widersprueche: "appeals", dokumente: "documents", probezeiten: "probation" }[section];
+const featureForSection = { kummerkasten: "concerns", widersprueche: "appeals", dokumente: "documents", probezeiten: "probation", kalender: "calendar" }[section];
 if (featureForSection && !features[featureForSection]) return new Response("Dieser Bereich ist für den Server derzeit deaktiviert.", { status: 409 });
-const sectionFeatureKeys = { kummerkasten: "concerns", widersprueche: "appeals", dokumente: "documents", probezeiten: "probation" };
+const sectionFeatureKeys = { kummerkasten: "concerns", widersprueche: "appeals", dokumente: "documents", probezeiten: "probation", kalender: "calendar" };
 const availablePermissions = permissions.filter((permission) => !sectionFeatureKeys[permission] || features[sectionFeatureKeys[permission]]);
 const permissionSection = section === "dashboard" ? "start" : section;
 if (!availablePermissions.includes(permissionSection)) return new Response("Dieser Bereich ist für deine Laufbahn-Rechtegruppe nicht freigegeben.", { status: 403 });
@@ -181,7 +181,7 @@ const title = pageTitles[section] || "Team";
       canReviewApplications={canReviewApplications}
       isAdmin={isAdmin}
       roles={roles}
-      featureEnabled={section === "ausschreibungen" || section === "eingang" ? features.applications : true}
+      featureEnabled={section === "abwesenheiten" ? features.absences : section === "ausschreibungen" || section === "eingang" ? features.applications : true}
     />
   )}
 </TeamDashboardLayout>

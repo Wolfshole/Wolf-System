@@ -57,6 +57,9 @@ export async function POST({ request, url }) {
       ? "Your profile links have been saved."
       : "Deine persönlichen Profil-Links wurden gespeichert.",
   );
+  if (request.headers.get("x-wolf-autosave") === "true") {
+    return Response.json({ ok: true });
+  }
   return new Response(null, {
     status: 303,
     headers: { Location: "/dashboard/verbindungen?saved=1", "Cache-Control": "no-store" },
