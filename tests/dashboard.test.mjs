@@ -1140,3 +1140,18 @@ test("team page failures show Discord and token problems but hide everything els
     console.error = originalError;
   }
 });
+
+test("team warnings settings keep a valid limit, allow an empty limit and drop old fields", async () => {
+  const { sanitizeTeamFeatureSettings } = await import("../src/lib/team-feature-settings.mjs");
+  assert.deepEqual(sanitizeTeamFeatureSettings("team_warnings", {}), { enabled: true, logChannelId: "", maxWarnings: 3 });
+  assert.equal(sanitizeTeamFeatureSettings("team_warnings", { maxWarnings: 5 }).maxWarnings, 5);
+  assert.equal(sanitizeTeamFeatureSettings("team_warnings", { maxWarnings: "7" }).maxWarnings, 7);
+  assert.equal(sanitizeTeamFeatureSettings("team_warnings", { maxWarnings: null }).maxWarnings, null);
+  assert.equal(sanitizeTeamFeatureSettings("team_warnings", { maxWarnings: "" }).maxWarnings, null);
+  assert.equal(sanitizeTeamFeatureSettings("team_warnings", { maxWarnings: 99 }).maxWarnings, 20);
+  assert.equal(sanitizeTeamFeatureSettings("team_warnings", { maxWarnings: 0 }).maxWarnings, 1);
+  assert.equal(sanitizeTeamFeatureSettings("team_warnings", { maxWarnings: 2.5 }).maxWarnings, 3);
+  const saved = sanitizeTeamFeatureSettings("team_warnings", { notifyMember: true, logChannelId: "12345678901234567" });
+  assert.equal("notifyMember" in saved, false);
+  assert.equal(saved.logChannelId, "12345678901234567");
+});

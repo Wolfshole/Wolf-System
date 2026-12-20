@@ -47,10 +47,14 @@ export const teamFeatureSettings = {
     ],
   },
   team_warnings: {
+    subtitle: "Mitglieder intern verwarnen, mit Höchstzahl und Log-Kanal.",
     fields: [
-      { key: "notifyMember", label: "Mitglied informieren", description: "Verwarnungen werden dem betroffenen Mitglied mitgeteilt.", default: true },
-      { key: "notifyLeads", label: "Teamleitung informieren", description: "Die Teamleitung wird über neue Verwarnungen informiert.", default: true },
-      { key: "autoExpire", label: "Verwarnungen verfallen lassen", description: "Verwarnungen werden nach einer festgelegten Zeit automatisch entfernt.", default: true },
+      { key: "enabled", kind: "toggle", label: "Team-Verwarnungen aktivieren", description: "Die Leitung kann Teammitglieder im Team-Dashboard intern verwarnen, auf Wunsch befristet.", default: true },
+      { key: "logChannelId", kind: "channel", label: "Log-Kanal", required: true, description: "Hier meldet der Bot jede Team-Verwarnung.", default: "" },
+      {
+        key: "maxWarnings", kind: "number", label: "Höchstzahl an Verwarnungen", required: true, min: 1, max: 20, nullable: true, default: 3,
+        description: "Das Team-Dashboard zeigt aktive Verwarnungen als „2 / 3“ und hebt hervor, wer die Höchstzahl erreicht hat. Leer lassen für keine Grenze.",
+      },
     ],
   },
   concerns: {
@@ -112,6 +116,13 @@ export function sanitizeTeamFeatureSettings(featureKey, settings) {
         return [field.key, typeof value === "string"
           ? value.replace(/\r\n/g, "\n").slice(0, field.maxLength ?? 3000)
           : field.default];
+      case "number": {
+        if (value === undefined) return [field.key, field.default];
+        if (value === null || value === "") return [field.key, field.nullable ? null : field.default];
+        const number = typeof value === "number" ? value : Number(value);
+        if (!Number.isInteger(number)) return [field.key, field.default];
+        return [field.key, Math.min(field.max ?? Number.MAX_SAFE_INTEGER, Math.max(field.min ?? 0, number))];
+      }
       case "select":
         return [field.key, field.options?.some((option) => option.value === value) ? value : field.default];
       default:

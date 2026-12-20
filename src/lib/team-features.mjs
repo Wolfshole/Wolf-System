@@ -92,10 +92,11 @@ export const teamFeatureGroups = [
       {
         key: "team_warnings",
         title: "Team-Verwarnungen",
-        description: "Interne Verwarnungen mit Höchstzahl und Protokollkanal.",
+        description: "Mitglieder intern verwarnen, mit Höchstzahl und Log-Kanal.",
         icon: "⚠",
-        phase: "planned",
+        phase: "active",
         configurable: true,
+        dashboardSection: "verwarnungen",
       },
       {
         key: "concerns",

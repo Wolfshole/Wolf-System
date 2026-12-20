@@ -74,6 +74,12 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
                 <textarea name={field.key} rows="4" maxlength={field.maxLength ?? 3000} aria-label={field.label} data-feat-counter>{settings[field.key]}</textarea>
                 <span class="feat-counter" data-feat-counter-for={field.key}>{String(settings[field.key] ?? "").length} / {field.maxLength ?? 3000}</span>
               </div>
+            ) : field.kind === "number" ? (
+              <div class="feat-number" data-feat-number>
+                <button type="button" class="feat-step" data-feat-step="-1" aria-label={`${field.label} verringern`}>−</button>
+                <input type="number" name={field.key} min={field.min} max={field.max} step="1" inputmode="numeric" value={settings[field.key] ?? ""} aria-label={field.label} />
+                <button type="button" class="feat-step" data-feat-step="1" aria-label={`${field.label} erhöhen`}>+</button>
+              </div>
             ) : field.kind === "select" ? (
               <select class="feat-select" name={field.key} aria-label={field.label}>
                 {field.options.map((option) => (
@@ -126,6 +132,9 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
         form.querySelectorAll("textarea").forEach((area) => {
           settings[area.name] = area.value;
         });
+        form.querySelectorAll("input[type=number]").forEach((input) => {
+          settings[input.name] = input.value === "" ? null : Number(input.value);
+        });
         const response = await fetch(root.dataset.api, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -144,6 +153,22 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
       const update = () => { if (counter) counter.textContent = `${area.value.length} / ${area.maxLength}`; };
       area.addEventListener("input", update);
       update();
+    });
+
+    form.querySelectorAll("[data-feat-number]").forEach((box) => {
+      const input = box.querySelector("input");
+      box.querySelectorAll("[data-feat-step]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const min = input.min === "" ? -Infinity : Number(input.min);
+          const max = input.max === "" ? Infinity : Number(input.max);
+          const delta = Number(button.dataset.featStep);
+          // Leeres Feld = keine Grenze: "+" startet beim Minimum, "−" lässt es leer.
+          const current = input.value === "" ? (delta > 0 ? min - 1 : null) : Number(input.value);
+          if (current === null) return;
+          input.value = String(Math.min(max, Math.max(min, current + delta)));
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      });
     });
 
     const sendButton = root.querySelector("[data-feat-send]");
@@ -205,6 +230,13 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
   .feat-toggle input:focus-visible + .feat-toggle-track { outline: 2px solid #7868ed88; outline-offset: 2px; }
   .feat-select { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid #393a45; border-radius: 7px; color: #eee; background: #101116; font: inherit; font-size: 13px; }
   .feat-select:focus { border-color: #7868ed; outline: 2px solid #7868ed44; }
+  .feat-number { display: grid; grid-template-columns: 44px 1fr 44px; align-items: stretch; border: 1px solid #393a45; border-radius: 7px; background: #101116; overflow: hidden; }
+  .feat-number:focus-within { border-color: #7868ed; outline: 2px solid #7868ed44; }
+  .feat-number input { min-width: 0; padding: 10px 4px; border: 0; color: #eee; background: transparent; font: inherit; font-size: 13px; font-weight: 700; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+  .feat-number input:focus { outline: 0; }
+  .feat-number input::-webkit-outer-spin-button, .feat-number input::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
+  .feat-step { border: 0; color: #8f84f2; background: transparent; font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+  .feat-step:hover { background: #ffffff0d; }
   .feat-required { margin-left: 3px; color: #f43f5e; }
   .feat-textarea { position: relative; }
   .feat-textarea textarea { width: 100%; min-height: 84px; padding: 10px 12px; padding-right: 76px; border: 1px solid #393a45; border-radius: 7px; color: #eee; background: #101116; font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; box-sizing: border-box; }
