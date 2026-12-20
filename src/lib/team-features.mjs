@@ -86,7 +86,7 @@ export const teamFeatureGroups = [
         title: "Teamliste in Discord",
         description: "Eine automatisch aktuelle Liste der Teammitglieder in einem Discord-Kanal.",
         icon: "☷",
-        phase: "planned",
+        phase: "active",
         configurable: true,
       },
       {

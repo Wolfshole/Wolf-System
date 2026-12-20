@@ -290,6 +290,15 @@ if (useMysql) {
     );
     CREATE INDEX IF NOT EXISTS moderation_activity_guild_time_idx
       ON moderation_activity (guild_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS team_voice_support (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      supporter_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS team_voice_support_guild_time_idx
+      ON team_voice_support (guild_id, created_at DESC);
 
     CREATE TABLE IF NOT EXISTS dashboard_sessions (
       session_hash TEXT PRIMARY KEY,
@@ -709,6 +718,14 @@ if (useMysql) {
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       KEY moderation_activity_guild_time_idx (guild_id, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS team_voice_support (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      guild_id VARCHAR(32) NOT NULL,
+      supporter_id VARCHAR(32) NOT NULL,
+      user_id VARCHAR(32) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY team_voice_support_guild_time_idx (guild_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS oauth_states (
       state_hash CHAR(64) PRIMARY KEY,
       kind VARCHAR(64) NOT NULL,
@@ -1088,6 +1105,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     moderation_activity: [
       "id", "guild_id", "moderator_id", "target_id", "action", "reason", "created_at",
     ],
+    team_voice_support: ["id", "guild_id", "supporter_id", "user_id", "created_at"],
     dashboard_sessions: [
       "session_hash", "user_id", "username", "avatar", "guilds_json", "expires_at",
       "oauth_tokens", "guilds_synced_at",
@@ -1132,6 +1150,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     team_ticket_assignments: ["guild_id", "ticket_channel_id"],
     team_workspace_items: ["workspace_item_id"],
     moderation_activity: ["id"],
+    team_voice_support: ["id"],
     dashboard_sessions: ["session_hash"],
     oauth_states: ["state_hash"],
     bot_guilds: ["guild_id"],
@@ -2265,6 +2284,57 @@ export async function getModerationActivity(guildId, limit = 50) {
     ORDER BY created_at DESC, id DESC
     LIMIT ?
   `, [guildId, limit]);
+}
+
+// Rohdaten für die Aktivitäts-Übersicht im Team-Dashboard.
+// `from` und `to` sind Kalendertage (YYYY-MM-DD), beide inklusive.
+// Datumsgrenzen werden als "YYYY-MM-DD HH:MM:SS" übergeben, weil MySQL kein ISO-Format mit T/Z akzeptiert.
+export async function getTeamActivityEntries(guildId, from, to) {
+  const start = `${from} 00:00:00`;
+  const end = `${to} 23:59:59`;
+  const [moderation, tickets, voice] = await Promise.all([
+    selectMany(`
+      SELECT moderator_id AS user_id, created_at
+      FROM moderation_activity
+      WHERE guild_id = ? AND created_at >= ? AND created_at <= ?
+    `, [guildId, start, end]),
+    // Geschlossene Tickets zählen für das Teammitglied, dem sie zugewiesen waren.
+    selectMany(`
+      SELECT a.user_id AS user_id, t.created_at AS created_at
+      FROM ticket_transcripts t
+      INNER JOIN team_ticket_assignments a
+        ON a.guild_id = t.guild_id AND a.ticket_channel_id = t.channel_id
+      WHERE t.guild_id = ? AND t.created_at >= ? AND t.created_at <= ?
+    `, [guildId, start, end]),
+    selectMany(`
+      SELECT supporter_id AS user_id, created_at
+      FROM team_voice_support
+      WHERE guild_id = ? AND created_at >= ? AND created_at <= ?
+    `, [guildId, start, end]),
+  ]);
+  const dayOf = (value) => (value instanceof Date ? value.toISOString() : String(value)).slice(0, 10);
+  return {
+    moderation: moderation.map((row) => ({ userId: row.user_id, day: dayOf(row.created_at) })),
+    tickets: tickets.map((row) => ({ userId: row.user_id, day: dayOf(row.created_at) })),
+    voice: voice.map((row) => ({ userId: row.user_id, day: dayOf(row.created_at) })),
+  };
+}
+
+// Ein Voice-Support-Fall: Ein Teammitglied und ein Nutzer sind gemeinsam im Support-Sprachkanal.
+// Dasselbe Paar wird innerhalb von 30 Minuten nur einmal gezählt (z. B. bei erneutem Beitreten).
+export async function recordTeamVoiceSupport({ guildId, supporterId, userId }, now = new Date()) {
+  const since = new Date(now.getTime() - 30 * 60 * 1000).toISOString().slice(0, 19).replace("T", " ");
+  const recent = await selectOne(`
+    SELECT id FROM team_voice_support
+    WHERE guild_id = ? AND supporter_id = ? AND user_id = ? AND created_at >= ?
+    LIMIT 1
+  `, [guildId, supporterId, userId, since]);
+  if (recent) return false;
+  await execute(`
+    INSERT INTO team_voice_support (guild_id, supporter_id, user_id)
+    VALUES (?, ?, ?)
+  `, [guildId, supporterId, userId]);
+  return true;
 }
 
 export async function setGuildModuleEnabled(guildId, moduleKey, enabled) {

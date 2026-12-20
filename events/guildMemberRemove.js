@@ -1,10 +1,12 @@
-const { getGuildSettings } = require("../utils/api");
+const { getGuildSettings, requestTeamRosterRefresh } = require("../utils/api");
 const { sendGuildLog } = require("../utils/logging");
 
 module.exports = {
   name: "guildMemberRemove",
 
   async execute(member) {
+    requestTeamRosterRefresh(member.guild.id);
+
     let settings;
     try {
       settings = await getGuildSettings(member.guild.id);

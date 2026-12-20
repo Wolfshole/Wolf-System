@@ -10,6 +10,7 @@ import {
   readDashboardSession,
 } from "../../../lib/server/auth.mjs";
 import { translator } from "../../../lib/i18n.mjs";
+import { teamPageFailure } from "../../../lib/server/page-errors.mjs";
 import {
   getGuildSettings,
   getGuildTeamConfig,
@@ -41,10 +42,16 @@ let isTeamOnly = false;
 let guild = manageableGuild;
 let teamConfig = { leadRoleIds: [], rankRoleIds: [] };
 if (section === "teamverwaltung") {
-  const [config, member] = await Promise.all([
-    getGuildTeamConfig(guildId),
-    fetchBotGuildMember(guildId, session.user.id),
-  ]);
+  let config;
+  let member;
+  try {
+    [config, member] = await Promise.all([
+      getGuildTeamConfig(guildId),
+      fetchBotGuildMember(guildId, session.user.id),
+    ]);
+  } catch (error) {
+    return teamPageFailure(error, "Teamverwaltung");
+  }
   teamConfig = config;
   teamIsLead = Boolean(member?.roles.some((roleId) => config.leadRoleIds.includes(roleId)));
   const isTeamMember = Boolean(member && (

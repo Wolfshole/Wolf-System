@@ -148,6 +148,28 @@ async function recordModerationActivity({ guildId, moderatorId, targetId = null,
   }
 }
 
+async function recordVoiceSupport({ guildId, channelId, members }) {
+  try {
+    await client.post(`/api/guilds/${guildId}/voice-support`, { channelId, members });
+  } catch (error) {
+    console.error(`[VoiceSupport] Aktivität konnte nicht protokolliert werden (${guildId}):`, error.message);
+  }
+}
+
+// Fasst viele schnelle Änderungen (z. B. mehrere Rollenwechsel) zu einer Aktualisierung der Teamliste zusammen.
+const rosterRefreshTimers = new Map();
+function requestTeamRosterRefresh(guildId, delayMs = 5000) {
+  clearTimeout(rosterRefreshTimers.get(guildId));
+  rosterRefreshTimers.set(guildId, setTimeout(async () => {
+    rosterRefreshTimers.delete(guildId);
+    try {
+      await client.post(`/api/guilds/${guildId}/team-roster`);
+    } catch (error) {
+      console.error(`[Teamliste] Aktualisierung konnte nicht angestoßen werden (${guildId}):`, error.message);
+    }
+  }, delayMs));
+}
+
 /**
  * Prüft, ob ein Command auf diesem Server aktiviert ist
  */
@@ -294,6 +316,8 @@ module.exports = {
   getModerationPermissionRoleIds,
   isModerationAccessAllowed,
   recordModerationActivity,
+  recordVoiceSupport,
+  requestTeamRosterRefresh,
   isCommandEnabled,
   syncBotGuilds,
   storeWarning,

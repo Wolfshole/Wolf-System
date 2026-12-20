@@ -257,6 +257,22 @@ export async function fetchBotGuildChannels(guildId) {
     .map(({ id, name, type, topic }) => ({ id, name, type, topic: topic || "" }));
 }
 
+export async function fetchBotVoiceChannels(guildId) {
+  const token = process.env.TOKEN;
+  if (!token) throw new Error("TOKEN fehlt in der .env.");
+
+  const response = await fetch(
+    `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/channels`,
+    { headers: { Authorization: `Bot ${token}` } },
+  );
+  if (!response.ok) {
+    throw new Error(`Discord-Kanäle konnten nicht geladen werden (HTTP ${response.status}).`);
+  }
+  return (await response.json())
+    .filter((channel) => channel.type === 2 || channel.type === 13)
+    .map(({ id, name, type }) => ({ id, name, type }));
+}
+
 export async function fetchBotTextChannels(guildId) {
   return (await fetchBotGuildChannels(guildId))
     .filter((channel) => channel.type === 0 || channel.type === 5);

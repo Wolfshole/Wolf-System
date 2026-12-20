@@ -1,5 +1,6 @@
 ---
 import TeamDashboardLayout from "../../components/TeamDashboardLayout.astro";
+import { teamPageFailure } from "../../lib/server/page-errors.mjs";
 import {
   fetchBotGuildMember,
   fetchBotRoles,
@@ -26,12 +27,20 @@ if (!/^\d{17,20}$/.test(guildId || "")) return new Response("Ungültiger Server.
 const manageableGuild = session.guilds.find((entry) => entry.id === guildId);
 const botGuild = manageableGuild || (await getBotGuilds()).find((entry) => entry.guild_id === guildId);
 if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
-const [teamConfig, member, careerSettings, savedCustomLinks] = await Promise.all([
-  getGuildTeamConfig(guildId),
-  fetchBotGuildMember(guildId, session.user.id),
-  getGuildTeamCareerSettings(guildId),
-  getGuildTeamCustomLinks(guildId),
-]);
+let teamConfig;
+let member;
+let careerSettings;
+let savedCustomLinks;
+try {
+  [teamConfig, member, careerSettings, savedCustomLinks] = await Promise.all([
+    getGuildTeamConfig(guildId),
+    fetchBotGuildMember(guildId, session.user.id),
+    getGuildTeamCareerSettings(guildId),
+    getGuildTeamCustomLinks(guildId),
+  ]);
+} catch (error) {
+  return teamPageFailure(error, "Team-Dashboard");
+}
 const isAdmin = Boolean(manageableGuild && hasManageGuildPermission(manageableGuild));
 const isLead = Boolean(member?.roles.some((roleId) => teamConfig.leadRoleIds.includes(roleId)));
 const isTeamMember = Boolean(member && (
@@ -53,7 +62,12 @@ const guild = {
   name: botGuild.name,
   icon: botGuild.icon,
 };
-const roles = await fetchBotRoles(guildId);
+let roles;
+try {
+  roles = await fetchBotRoles(guildId);
+} catch (error) {
+  return teamPageFailure(error, "Team-Dashboard");
+}
 const canLead = isAdmin || isLead;
 const enabledFeatures = {
   ...(features),

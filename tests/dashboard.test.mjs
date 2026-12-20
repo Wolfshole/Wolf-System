@@ -972,3 +972,171 @@ test("live bot status only exposes servers the signed-in user can manage", () =>
   );
   assert.deepEqual(visibleGuildIds, [manageableGuild.id]);
 });
+
+test("team activity entries are limited to the requested range and attributed to members", async () => {
+  const guildId = "32345678901234567";
+  const moderatorId = "42345678901234567";
+  const assigneeId = "52345678901234567";
+  const { database } = databaseModule;
+  const insertModeration = database.prepare(
+    "INSERT INTO moderation_activity (guild_id, moderator_id, action, created_at) VALUES (?, ?, ?, ?)",
+  );
+  insertModeration.run(guildId, moderatorId, "warn", "2026-11-23 10:00:00");
+  insertModeration.run(guildId, moderatorId, "kick", "2026-12-08 23:59:00");
+  insertModeration.run(guildId, moderatorId, "warn", "2026-12-09 00:00:00");
+  database.prepare(
+    "INSERT INTO ticket_transcripts (transcript_id, guild_id, channel_id, ticket_name, closed_reason, html, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run("t-1", guildId, "62345678901234567", "ticket-1", "done", "<p>x</p>", "2026-12-01 12:00:00");
+  database.prepare(
+    "INSERT INTO team_ticket_assignments (guild_id, ticket_channel_id, user_id, assigned_by) VALUES (?, ?, ?, ?)",
+  ).run(guildId, "62345678901234567", assigneeId, moderatorId);
+
+  const entries = await databaseModule.getTeamActivityEntries(guildId, "2026-11-23", "2026-12-08");
+  assert.deepEqual(entries.moderation.map((entry) => entry.day).sort(), ["2026-11-23", "2026-12-08"]);
+  assert.deepEqual(entries.tickets, [{ userId: assigneeId, day: "2026-12-01" }]);
+  assert.deepEqual(entries.voice, []);
+});
+
+test("voice support is recorded once per pair within 30 minutes and shows up in the activity entries", async () => {
+  const guildId = "72345678901234567";
+  const supporterId = "82345678901234567";
+  const userId = "92345678901234567";
+  const pair = { guildId, supporterId, userId };
+
+  assert.equal(await databaseModule.recordTeamVoiceSupport(pair), true);
+  assert.equal(await databaseModule.recordTeamVoiceSupport(pair), false);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const entries = await databaseModule.getTeamActivityEntries(guildId, today, today);
+  assert.equal(entries.voice.length, 1);
+  assert.deepEqual(entries.voice[0], { userId: supporterId, day: today });
+});
+
+test("activity settings keep a valid support voice channel and drop invalid ones", async () => {
+  const { sanitizeTeamFeatureSettings } = await import("../src/lib/team-feature-settings.mjs");
+  assert.equal(sanitizeTeamFeatureSettings("activity", { supportVoiceChannelId: "12345678901234567" }).supportVoiceChannelId, "12345678901234567");
+  assert.equal(sanitizeTeamFeatureSettings("activity", { supportVoiceChannelId: "kein-kanal" }).supportVoiceChannelId, "");
+  assert.equal(sanitizeTeamFeatureSettings("activity", {}).includeVoiceSupport, true);
+});
+
+test("team roster settings keep valid values and fall back to defaults", async () => {
+  const { sanitizeTeamFeatureSettings } = await import("../src/lib/team-feature-settings.mjs");
+  const saved = sanitizeTeamFeatureSettings("discord_roster", {
+    enabled: false,
+    channelId: "12345678901234567",
+    headerText: "x".repeat(3500),
+    style: "compact",
+  });
+  assert.equal(saved.enabled, false);
+  assert.equal(saved.channelId, "12345678901234567");
+  assert.equal(saved.headerText.length, 3000);
+  assert.equal(saved.style, "compact");
+
+  const invalid = sanitizeTeamFeatureSettings("discord_roster", { channelId: "kanal", style: "unbekannt", headerText: 5 });
+  assert.deepEqual(invalid, { enabled: true, channelId: "", headerText: "", style: "standard" });
+});
+
+test("team roster payload follows the chosen style and never pings members", async () => {
+  const { buildTeamRosterPayload } = await import("../src/lib/server/team-roster.mjs");
+  const groups = [
+    { name: "Leitung", members: [{ userId: "11111111111111111", username: "anna", nickname: "Anna" }] },
+    { name: "Support", members: [
+      { userId: "22222222222222222", username: "ben", nickname: "Ben_1" },
+      { userId: "33333333333333333", username: "cem", nickname: "Cem" },
+    ] },
+  ];
+  const standard = buildTeamRosterPayload({ headerText: "Hallo Team", style: "standard", groups });
+  assert.deepEqual(standard.allowed_mentions, { parse: [] });
+  assert.equal(standard.embeds[0].description, "Hallo Team");
+  assert.equal(standard.embeds[0].fields[0].name, "Leitung (1)");
+  assert.equal(standard.embeds[0].fields[1].value, "<@22222222222222222>\n<@33333333333333333>");
+  assert.equal(standard.embeds[0].footer.text, "3 Mitglieder");
+
+  const names = buildTeamRosterPayload({ style: "names", groups });
+  assert.equal(names.embeds[0].fields[1].value, "Ben\\_1, Cem");
+
+  const compact = buildTeamRosterPayload({ headerText: "Hallo", style: "compact", groups });
+  assert.match(compact.embeds[0].description, /^Hallo\n\n\*\*Leitung\*\* · <@11111111111111111>\n\*\*Support\*\* · /);
+
+  const empty = buildTeamRosterPayload({ style: "standard", groups: [] });
+  assert.equal(empty.embeds[0].description, "Noch keine Teammitglieder.");
+
+  const many = Array.from({ length: 40 }, (_, index) => ({
+    name: `Rolle ${index}`,
+    members: Array.from({ length: 60 }, (_, member) => ({ userId: `${index}${String(member).padStart(16, "0")}`.slice(0, 18), username: "u", nickname: "u" })),
+  }));
+  const big = buildTeamRosterPayload({ style: "standard", groups: many });
+  const size = JSON.stringify(big.embeds[0].fields).length + (big.embeds[0].description?.length || 0);
+  assert.ok(big.embeds[0].fields.length <= 25);
+  assert.ok(size < 6000);
+  assert.match(big.embeds[0].footer.text, /Liste gekürzt/);
+});
+
+test("sending the team roster posts once and edits the same message afterwards", async () => {
+  const { sendTeamRoster, TeamRosterError } = await import("../src/lib/server/team-roster.mjs");
+  const guildId = "13345678901234567";
+  const channelId = "23345678901234567";
+  const leadRole = "33345678901234567";
+  const rankRole = "43345678901234567";
+  process.env.TOKEN = "test-token";
+
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = options.method || "GET";
+    calls.push({ method, target, body: options.body ? JSON.parse(options.body) : null });
+    const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+    if (target.endsWith(`/guilds/${guildId}/roles`)) return json([{ id: leadRole, name: "Leitung" }, { id: rankRole, name: "Moderator" }]);
+    if (target.includes(`/guilds/${guildId}/members`)) {
+      return json([
+        { user: { id: "53345678901234567", username: "anna" }, nick: "Anna", roles: [leadRole, rankRole] },
+        { user: { id: "63345678901234567", username: "ben" }, nick: null, roles: [rankRole] },
+        { user: { id: "73345678901234567", username: "gast" }, nick: null, roles: [] },
+      ]);
+    }
+    if (method === "POST" && target.endsWith(`/channels/${channelId}/messages`)) return json({ id: "83345678901234567" });
+    if (method === "PATCH") return json({ id: "83345678901234567" });
+    return json({}, 404);
+  };
+
+  try {
+    await databaseModule.saveGuildTeamConfig(guildId, [leadRole], [rankRole]);
+    await assert.rejects(() => sendTeamRoster(guildId), (error) => error instanceof TeamRosterError && /Kanal/.test(error.message));
+
+    await databaseModule.saveGuildTeamFeatureSettings(guildId, "discord_roster", { enabled: true, channelId, headerText: "Hi", style: "standard" });
+    const first = await sendTeamRoster(guildId);
+    assert.equal(first.created, true);
+    assert.equal(first.memberCount, 2);
+    const post = calls.find((call) => call.method === "POST");
+    assert.deepEqual(post.body.embeds[0].fields.map((field) => field.name), ["Leitung (1)", "Moderator (1)"]);
+
+    const second = await sendTeamRoster(guildId);
+    assert.equal(second.created, false);
+    assert.ok(calls.some((call) => call.method === "PATCH" && call.target.endsWith(`/channels/${channelId}/messages/83345678901234567`)));
+    assert.equal(calls.filter((call) => call.method === "POST").length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("team page failures show Discord and token problems but hide everything else", async () => {
+  const { teamPageFailure } = await import("../src/lib/server/page-errors.mjs");
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const missing = teamPageFailure(new Error("TOKEN fehlt in der .env."), "Test");
+    assert.equal(missing.status, 502);
+    assert.match(await missing.text(), /Variable TOKEN fehlt in Netlify/);
+
+    const unauthorized = teamPageFailure(new Error("Discord-Mitglied konnte nicht geladen werden (HTTP 401)."), "Test");
+    assert.match(await unauthorized.text(), /HTTP 401\). Der Bot-Token ist ungültig/);
+
+    const secret = teamPageFailure(new Error("connect ETIMEDOUT db.example.internal:3306"), "Test");
+    const text = await secret.text();
+    assert.doesNotMatch(text, /ETIMEDOUT|db\.example/);
+    assert.match(text, /Netlify-Function-Logs/);
+  } finally {
+    console.error = originalError;
+  }
+});

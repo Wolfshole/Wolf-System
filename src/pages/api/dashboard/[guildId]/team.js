@@ -31,6 +31,7 @@ import {
   getGuildTeamFeatures,
   getGuildSettings,
   getModerationActivity,
+  getTeamActivityEntries,
   getWarningCount,
   getWarnings,
   getTeamPosition,
@@ -81,6 +82,7 @@ import {
   teamFeatureSettings,
 } from "../../../../lib/team-feature-settings.mjs";
 import { allTeamPermissionKeys, permissionsForTeamRoles } from "../../../../lib/team-careers.mjs";
+import { TeamRosterError, sendTeamRoster } from "../../../../lib/server/team-roster.mjs";
 
 export const prerender = false;
 
@@ -214,11 +216,72 @@ function jsonBody(request) {
   return request.json().catch(() => null);
 }
 
+// Aktivitäts-Übersicht: ?view=activity&from=YYYY-MM-DD&to=YYYY-MM-DD
+async function getActivityOverview(request, guildId, access) {
+  const json = (body, status = 200) => new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+  });
+  if (!access.features.activity) return json({ error: "Das Aktivitäts-Modul ist deaktiviert." }, 409);
+  if (!access.isAdmin && !access.isLead && !access.permissions.includes("performance")) {
+    return json({ error: "Dieser Bereich ist für deine Laufbahn-Rechtegruppe nicht freigegeben." }, 403);
+  }
+
+  const query = new URL(request.url).searchParams;
+  const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || "") && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+  const from = query.get("from");
+  const to = query.get("to");
+  if (!isDay(from) || !isDay(to) || from > to) return json({ error: "Ungültiger Zeitraum." }, 400);
+  if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000 > 366) {
+    return json({ error: "Der Zeitraum darf höchstens 366 Tage umfassen." }, 400);
+  }
+
+  const settings = sanitizeTeamFeatureSettings("activity", await getGuildTeamFeatureSettings(guildId, "activity"));
+  const [members, entries] = await Promise.all([
+    fetchBotGuildMembers(guildId),
+    getTeamActivityEntries(guildId, from, to),
+  ]);
+  const teamMembers = members.filter((member) => member.roles.some((roleId) =>
+    access.config.rankRoleIds.includes(roleId) || access.config.leadRoleIds.includes(roleId)));
+  const rows = new Map(teamMembers.map((member) => [member.userId, {
+    id: member.userId,
+    name: member.nickname || member.username,
+    avatar: member.avatar ? `https://cdn.discordapp.com/avatars/${member.userId}/${member.avatar}.png?size=64` : null,
+    ticket: 0,
+    support: 0,
+    mod: 0,
+  }]));
+
+  const series = new Map();
+  const count = (kind, list) => {
+    for (const entry of list) {
+      const day = series.get(entry.day) || { date: entry.day, ticket: 0, support: 0, mod: 0 };
+      day[kind] += 1;
+      series.set(entry.day, day);
+      const member = rows.get(entry.userId);
+      if (member) member[kind] += 1;
+    }
+  };
+  count("ticket", entries.tickets);
+  if (settings.includeVoiceSupport) count("support", entries.voice);
+  if (settings.includeModeration) count("mod", entries.moderation);
+
+  return json({
+    teamSize: teamMembers.length,
+    members: [...rows.values()],
+    series: [...series.values()].sort((a, b) => a.date.localeCompare(b.date)),
+  });
+}
+
 export async function GET({ request, params }) {
   const access = await getTeamAccess(request, params.guildId);
   if (access.response) return access.response;
   if (!access.isTeamMember) {
     return new Response("Du hast keinen Zugriff auf die Teamverwaltung.", { status: 403 });
+  }
+
+  if (new URL(request.url).searchParams.get("view") === "activity") {
+    return getActivityOverview(request, params.guildId, access);
   }
 
   const [roles, positions, statuses] = await Promise.all([
@@ -1115,6 +1178,18 @@ export async function POST({ request, params }) {
     const settings = sanitizeTeamFeatureSettings(featureKey, body.settings);
     const saved = await saveGuildTeamFeatureSettings(params.guildId, featureKey, settings);
     return Response.json({ ok: true, settings: saved });
+  }
+
+  if (body.action === "team_roster_send") {
+    if (!access.isAdmin) return new Response("Nur Server-Admins dürfen die Teamliste senden.", { status: 403 });
+    try {
+      const result = await sendTeamRoster(params.guildId);
+      return Response.json({ ok: true, created: result.created, memberCount: result.memberCount });
+    } catch (error) {
+      if (error instanceof TeamRosterError) return new Response(error.message, { status: error.status });
+      console.error(`[Teamliste] Senden auf ${params.guildId} fehlgeschlagen:`, error);
+      return new Response("Die Teamliste konnte nicht gesendet werden.", { status: 502 });
+    }
   }
 
   if (!access.isAdmin && !access.isLead && body.action !== "application_review") {

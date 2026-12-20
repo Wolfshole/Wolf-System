@@ -13,6 +13,8 @@ export const teamFeatureSettings = {
   activity: {
     fields: [
       { key: "includeModeration", label: "Moderationsaktionen zählen", description: "Verwarnungen, Timeouts und Bans fließen in die Aktivitätsübersicht ein.", default: true },
+      { key: "includeVoiceSupport", label: "Voice-Support zählen", description: "Ein Teammitglied und ein Nutzer gemeinsam im Support-Sprachkanal zählen als Voice-Support-Fall.", default: true },
+      { key: "supportVoiceChannelId", kind: "voiceChannel", label: "Support-Sprachkanal", description: "In diesem Sprachkanal wird Voice-Support erkannt.", default: "" },
       { key: "includeMessages", label: "Nachrichtenaktivität zählen", description: "Nachrichten werden zusätzlich zur Aktivität gezählt.", default: false },
       { key: "weeklyDigest", label: "Wöchentliche Zusammenfassung", description: "Die Teamleitung erhält einmal pro Woche eine Übersicht der Aktivität.", default: false },
     ],
@@ -25,10 +27,23 @@ export const teamFeatureSettings = {
     ],
   },
   discord_roster: {
+    subtitle: "Eine immer aktuelle Liste aller Teammitglieder in einem Kanal.",
+    footer: {
+      note: "Die Liste aktualisiert sich automatisch, sobald sich etwas an der Teamliste ändert.",
+      button: { label: "Liste senden", action: "team_roster_send" },
+    },
     fields: [
-      { key: "autoUpdate", label: "Liste automatisch aktualisieren", description: "Die Teamliste im Discord-Kanal wird bei Änderungen automatisch neu geschrieben.", default: true },
-      { key: "showOnlineStatus", label: "Online-Status anzeigen", description: "Zeigt an, wer gerade online ist.", default: false },
-      { key: "sortByRank", label: "Nach Rang sortieren", description: "Die Liste wird nach Laufbahn und Rang sortiert.", default: true },
+      { key: "enabled", kind: "toggle", label: "Teamliste aktivieren", description: "Der Bot hält die Liste im gewählten Kanal aktuell.", default: true },
+      { key: "channelId", kind: "channel", label: "Kanal", required: true, description: "Hier hält der Bot die Teamliste aktuell.", default: "" },
+      { key: "headerText", kind: "textarea", label: "Text über der Liste", description: "Steht in der Nachricht über den Rollen, z. B. eine kurze Begrüßung.", maxLength: 3000, default: "" },
+      {
+        key: "style", kind: "select", label: "Darstellung", description: "Legt fest, wie die Teamliste in Discord aussieht.", default: "standard",
+        options: [
+          { value: "standard", label: "Standard" },
+          { value: "compact", label: "Kompakt" },
+          { value: "names", label: "Nur Namen (ohne Erwähnungen)" },
+        ],
+      },
     ],
   },
   team_warnings: {
@@ -90,10 +105,18 @@ export function sanitizeTeamFeatureSettings(featureKey, settings) {
   const source = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
   return Object.fromEntries(definition.fields.map((field) => {
     const value = source[field.key];
-    if ((field.kind ?? "toggle") === "toggle") {
-      return [field.key, typeof value === "boolean" ? value : field.default];
+    switch (field.kind ?? "toggle") {
+      case "toggle":
+        return [field.key, typeof value === "boolean" ? value : field.default];
+      case "textarea":
+        return [field.key, typeof value === "string"
+          ? value.replace(/\r\n/g, "\n").slice(0, field.maxLength ?? 3000)
+          : field.default];
+      case "select":
+        return [field.key, field.options?.some((option) => option.value === value) ? value : field.default];
+      default:
+        // Kanal- und Rollen-Auswahl speichern eine Discord-ID oder bleiben leer.
+        return [field.key, typeof value === "string" && /^\d{17,20}$/.test(value) ? value : ""];
     }
-    // Kanal- und Rollen-Auswahl speichern eine Discord-ID oder bleiben leer.
-    return [field.key, typeof value === "string" && /^\d{17,20}$/.test(value) ? value : ""];
   }));
 }
