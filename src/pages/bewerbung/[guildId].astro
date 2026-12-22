@@ -12,6 +12,7 @@ import {
   getUnreadNotificationCount,
 } from "../../lib/server/db.mjs";
 import { defaultTeamFeatures } from "../../lib/team-features.mjs";
+import { getApplicationSettings } from "../../lib/server/team-applications.mjs";
 
 export const prerender = false;
 
@@ -25,7 +26,11 @@ if (!guildRecord) return new Response("Der Bot ist diesem Server nicht beigetret
 const member = await fetchBotGuildMember(guildId, session.user.id);
 if (!member) return new Response("Bewerbungen sind nur für Mitglieder dieses Servers möglich.", { status: 403 });
 const features = { ...defaultTeamFeatures, ...(await getGuildTeamFeatures(guildId)) };
-if (!features.applications) return new Response("Das Bewerbungs-System ist derzeit deaktiviert.", { status: 409 });
+const applicationSettings = await getApplicationSettings(guildId);
+if (!features.applications || !applicationSettings.enabled) {
+  return new Response("Das Bewerbungs-System ist derzeit deaktiviert.", { status: 409 });
+}
+const backgroundImage = applicationSettings.backgroundImage;
 
 const guild = {
   id: guildRecord.guild_id,
@@ -71,6 +76,7 @@ const positions = (await getTeamPositions(guildId, true)).flatMap((position) => 
   notificationCount={notificationCount}
   title={`Team-Bewerbung · ${guild.name}`}
 >
+  {backgroundImage ? <div class="application-bg" style={`background-image: url("${backgroundImage}")`} aria-hidden="true"></div> : null}
   <main class="application-page">
     <a class="back-link" href="/">← Wolf Dashboard</a>
     <p class="eyebrow">{guild.name}</p>
@@ -176,7 +182,9 @@ const positions = (await getTeamPositions(guildId, true)).flatMap((position) => 
 </script>
 
 <style>
-  .application-page { width: min(900px, calc(100% - 48px)); margin: 0 auto; padding: 48px 0 80px; }
+  .application-bg { position: fixed; inset: 0; z-index: -1; background-position: center; background-size: cover; background-repeat: no-repeat; }
+  .application-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0b0c10cc, #0b0c10e6); }
+  .application-page { position: relative; width: min(900px, calc(100% - 48px)); margin: 0 auto; padding: 48px 0 80px; }
   .back-link { color: #b6a4ff; text-decoration: none; }
   .eyebrow { margin: 32px 0 8px; color: #a68aff; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
   h1 { margin: 0; font-size: clamp(32px, 5vw, 48px); }

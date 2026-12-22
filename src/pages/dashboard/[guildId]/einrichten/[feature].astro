@@ -7,7 +7,7 @@ import {
   hasManageGuildPermission,
   readDashboardSession,
 } from "../../../../lib/server/auth.mjs";
-import { getBotGuilds, getGuildTeamFeatureSettings, getUserPreferences } from "../../../../lib/server/db.mjs";
+import { getBotGuilds, getGuildTeamFeatureSettings, getGuildTicketCategoryOptions, getUserPreferences } from "../../../../lib/server/db.mjs";
 import { teamFeatureGroups } from "../../../../lib/team-features.mjs";
 import { defaultTeamFeatureSettings, teamFeatureSettings } from "../../../../lib/team-feature-settings.mjs";
 
@@ -25,15 +25,17 @@ const botGuild = (await getBotGuilds()).find((entry) => entry.guild_id === guild
 if (!botGuild) return new Response("Der Bot ist diesem Server nicht beigetreten.", { status: 404 });
 const feature = teamFeatureGroups.flatMap((group) => group.features).find((entry) => entry.key === featureKey);
 const kinds = new Set(definition.fields.map((field) => field.kind ?? "toggle"));
-const [saved, preferences, channelList, voiceChannelList, roleList] = await Promise.all([
+const [saved, preferences, channelList, voiceChannelList, ticketCategoryList, roleList] = await Promise.all([
   getGuildTeamFeatureSettings(guildId, featureKey),
   getUserPreferences(session.user.id),
   kinds.has("channel") ? fetchBotTextChannels(guildId).catch(() => []) : Promise.resolve([]),
   kinds.has("voiceChannel") ? fetchBotVoiceChannels(guildId).catch(() => []) : Promise.resolve([]),
+  kinds.has("ticketCategory") ? getGuildTicketCategoryOptions(guildId).catch(() => []) : Promise.resolve([]),
   kinds.has("role") ? fetchBotRoles(guildId).catch(() => []) : Promise.resolve([]),
 ]);
 const channels = channelList;
 const voiceChannels = voiceChannelList;
+const ticketCategories = ticketCategoryList;
 const roles = roleList;
 const settings = {
   ...defaultTeamFeatureSettings(featureKey),
@@ -80,6 +82,16 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
                 <input type="number" name={field.key} min={field.min} max={field.max} step="1" inputmode="numeric" value={settings[field.key] ?? ""} aria-label={field.label} />
                 <button type="button" class="feat-step" data-feat-step="1" aria-label={`${field.label} erhöhen`}>+</button>
               </div>
+            ) : field.kind === "image" ? (
+              <div class="feat-image" data-feat-image data-name={field.key} data-max-length={field.maxLength ?? 4194304}>
+                <label class="feat-file">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>
+                  <span data-feat-image-label>{settings[field.key] ? "Bild hinterlegt" : "Keine Datei ausgewählt"}</span>
+                  <svg class="feat-file-upload" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+                  <input class="feat-sr" type="file" accept="image/png,image/jpeg,image/webp" aria-label={field.label} />
+                </label>
+                <button type="button" class="feat-file-clear" data-feat-image-clear hidden={!settings[field.key]}>Entfernen</button>
+              </div>
             ) : field.kind === "select" ? (
               <select class="feat-select" name={field.key} aria-label={field.label}>
                 {field.options.map((option) => (
@@ -88,8 +100,8 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
               </select>
             ) : (
               <select class="feat-select" name={field.key} aria-label={field.label}>
-                <option value="" selected={!settings[field.key]}>{field.kind === "role" ? "Keine Rolle gewählt" : "Kein Kanal gewählt"}</option>
-                {(field.kind === "role" ? roles : field.kind === "voiceChannel" ? voiceChannels : channels).map((entry) => (
+                <option value="" selected={!settings[field.key]}>{field.emptyLabel ?? (field.kind === "role" ? "Keine Rolle gewählt" : "Kein Kanal gewählt")}</option>
+                {(field.kind === "role" ? roles : field.kind === "voiceChannel" ? voiceChannels : field.kind === "ticketCategory" ? ticketCategories : channels).map((entry) => (
                   <option value={entry.id} selected={entry.id === settings[field.key]}>{field.kind === "channel" ? `# ${entry.name}` : field.kind === "voiceChannel" ? `🔊 ${entry.name}` : entry.name}</option>
                 ))}
               </select>
@@ -132,6 +144,10 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
         form.querySelectorAll("textarea").forEach((area) => {
           settings[area.name] = area.value;
         });
+        form.querySelectorAll("[data-feat-image]").forEach((box) => {
+          // Nur geänderte Bilder mitsenden; ohne Wert behält der Server das gespeicherte Bild.
+          if (box.dataset.value !== undefined) settings[box.dataset.name] = box.dataset.value;
+        });
         form.querySelectorAll("input[type=number]").forEach((input) => {
           settings[input.name] = input.value === "" ? null : Number(input.value);
         });
@@ -168,6 +184,55 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
           input.value = String(Math.min(max, Math.max(min, current + delta)));
           input.dispatchEvent(new Event("input", { bubbles: true }));
         });
+      });
+    });
+
+    async function shrinkImage(file, maxLength) {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1920 / bitmap.width);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      let quality = 0.85;
+      let dataUrl = canvas.toDataURL("image/jpeg", quality);
+      while (dataUrl.length > 1500000 && quality > 0.45) {
+        quality -= 0.1;
+        dataUrl = canvas.toDataURL("image/jpeg", quality);
+      }
+      if (dataUrl.length > maxLength) throw new Error("Das Bild ist zu groß.");
+      return dataUrl;
+    }
+    form.querySelectorAll("[data-feat-image]").forEach((box) => {
+      const input = box.querySelector("input[type=file]");
+      const label = box.querySelector("[data-feat-image-label]");
+      const clear = box.querySelector("[data-feat-image-clear]");
+      const changed = () => box.dispatchEvent(new Event("change", { bubbles: true }));
+      input.addEventListener("change", async (event) => {
+        event.stopPropagation();
+        const file = input.files?.[0];
+        if (!file) return;
+        if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+          label.textContent = "Nur PNG, JPG oder WebP.";
+          return;
+        }
+        label.textContent = "Bild wird verarbeitet …";
+        try {
+          const dataUrl = await shrinkImage(file, Number(box.dataset.maxLength));
+          box.dataset.value = dataUrl;
+          label.textContent = `${file.name} (${Math.round((dataUrl.length * 0.75) / 1024)} KB)`;
+          clear.hidden = false;
+          changed();
+        } catch (error) {
+          label.textContent = error.message || "Das Bild konnte nicht gelesen werden.";
+        }
+      });
+      clear.addEventListener("click", () => {
+        box.dataset.value = "";
+        input.value = "";
+        label.textContent = "Keine Datei ausgewählt";
+        clear.hidden = true;
+        changed();
       });
     });
 
@@ -237,6 +302,14 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
   .feat-number input::-webkit-outer-spin-button, .feat-number input::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
   .feat-step { border: 0; color: #8f84f2; background: transparent; font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
   .feat-step:hover { background: #ffffff0d; }
+  .feat-image { display: flex; align-items: center; gap: 10px; }
+  .feat-file { position: relative; display: flex; flex: 1; align-items: center; gap: 10px; min-height: 38px; padding: 0 12px; border: 1px solid #393a45; border-radius: 7px; color: #9698a5; background: #101116; font-size: 13px; cursor: pointer; }
+  .feat-file:hover { border-color: #55566a; }
+  .feat-file:focus-within { border-color: #7868ed; outline: 2px solid #7868ed44; }
+  .feat-file-upload { margin-left: auto; }
+  .feat-file-clear { flex: none; border: 0; color: #f08a96; background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
+  .feat-file-clear[hidden] { display: none; }
+  .feat-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .feat-required { margin-left: 3px; color: #f43f5e; }
   .feat-textarea { position: relative; }
   .feat-textarea textarea { width: 100%; min-height: 84px; padding: 10px 12px; padding-right: 76px; border: 1px solid #393a45; border-radius: 7px; color: #eee; background: #101116; font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; box-sizing: border-box; }

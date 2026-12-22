@@ -1155,3 +1155,128 @@ test("team warnings settings keep a valid limit, allow an empty limit and drop o
   assert.equal("notifyMember" in saved, false);
   assert.equal(saved.logChannelId, "12345678901234567");
 });
+
+test("application settings keep a valid background image and only replace it when sent", async () => {
+  const { sanitizeTeamFeatureSettings } = await import("../src/lib/team-feature-settings.mjs");
+  const image = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  const stored = sanitizeTeamFeatureSettings("applications", { backgroundImage: image, channelId: "12345678901234567", ticketCategoryId: "panel-1:3f2a-bc" });
+  assert.equal(stored.backgroundImage, image);
+  assert.equal(stored.ticketCategoryId, "panel-1:3f2a-bc");
+  assert.equal(sanitizeTeamFeatureSettings("applications", { ticketCategoryId: "keine/gültige id" }).ticketCategoryId, "");
+
+  // Ohne Bildfeld (normales Autosave) bleibt das gespeicherte Bild erhalten.
+  assert.equal(sanitizeTeamFeatureSettings("applications", { enabled: false }, stored).backgroundImage, image);
+  // Ein leerer Wert entfernt das Bild, ungültige Daten ebenfalls.
+  assert.equal(sanitizeTeamFeatureSettings("applications", { backgroundImage: "" }, stored).backgroundImage, "");
+  assert.equal(sanitizeTeamFeatureSettings("applications", { backgroundImage: "data:text/html;base64,PHNjcmlwdD4=" }, stored).backgroundImage, "");
+  assert.equal(sanitizeTeamFeatureSettings("applications", { backgroundImage: 'data:image/png;base64,AAAA");x' }, stored).backgroundImage, "");
+  assert.deepEqual(Object.keys(sanitizeTeamFeatureSettings("applications", {})), ["enabled", "channelId", "backgroundImage", "ticketCategoryId"]);
+});
+
+test("a new application is announced in the configured channel without pinging anyone", async () => {
+  const { notifyNewApplication } = await import("../src/lib/server/team-applications.mjs");
+  process.env.TOKEN = "test-token";
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ target: String(url), method: options.method, body: JSON.parse(options.body) });
+    return new Response("{}", { status: 200 });
+  };
+  try {
+    const sent = await notifyNewApplication({
+      guildId: "14345678901234567",
+      origin: "https://example.test",
+      positionTitle: "Mod *Team*",
+      userId: "24345678901234567",
+      settings: { channelId: "34345678901234567" },
+    });
+    assert.equal(sent, true);
+    assert.equal(calls[0].target, "https://discord.com/api/v10/channels/34345678901234567/messages");
+    assert.deepEqual(calls[0].body.allowed_mentions, { parse: [] });
+    assert.match(calls[0].body.embeds[0].description, /<@24345678901234567> hat sich auf \*\*Mod \\\*Team\\\*\*\* beworben/);
+    assert.match(calls[0].body.embeds[0].fields[0].value, /example\.test\/team-dashboard\/14345678901234567\/eingang/);
+
+    calls.length = 0;
+    assert.equal(await notifyNewApplication({ guildId: "14345678901234567", origin: "https://example.test", positionTitle: "x", userId: "24345678901234567", settings: { channelId: "" } }), false);
+    assert.equal(calls.length, 0);
+
+    globalThis.fetch = async () => { throw new Error("offline"); };
+    assert.equal(await notifyNewApplication({ guildId: "14345678901234567", origin: "https://example.test", positionTitle: "x", userId: "24345678901234567", settings: { channelId: "34345678901234567" } }), false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("ticket categories are offered as 'Kategorie (Panel)' across all panels of a server", async () => {
+  const guildId = "15345678901234567";
+  const { database } = databaseModule;
+  const insert = database.prepare("INSERT INTO guild_ticket_panels (panel_id, guild_id, name, settings_json) VALUES (?, ?, ?, ?)");
+  insert.run("panel-a", guildId, "Support Twitch", JSON.stringify({ categories: [{ id: "c1", name: "Support" }, { id: "c2", name: " Frage " }, { id: "c3", name: "" }] }));
+  insert.run("panel-b", guildId, "Support Discord", JSON.stringify({ categories: [{ id: "c4", name: "Bug" }] }));
+  insert.run("panel-c", guildId, "Ohne Kategorien", "kein json");
+
+  const options = await databaseModule.getGuildTicketCategoryOptions(guildId);
+  assert.deepEqual(options, [
+    { id: "panel-a:c1", name: "Support (Support Twitch)" },
+    { id: "panel-a:c2", name: "Frage (Support Twitch)" },
+    { id: "panel-b:c4", name: "Bug (Support Discord)" },
+  ]);
+});
+
+test("user teams include admin servers and servers where the user holds a team role", async () => {
+  const { findUserTeams } = await import("../src/lib/server/user-teams.mjs");
+  const botGuilds = [
+    { guild_id: "11111111111111111", name: "Admin Server", icon: "abc" },
+    { guild_id: "22222222222222222", name: "Rollen Server", icon: null },
+    { guild_id: "33333333333333333", name: "Fremder Server", icon: null },
+    { guild_id: "44444444444444444", name: "Ohne Config", icon: null },
+    { guild_id: "55555555555555555", name: "Deaktiviert", icon: null },
+    { guild_id: "66666666666666666", name: "Kaputt", icon: null },
+  ];
+  const role = (id) => ({ leadRoleIds: [], rankRoleIds: [id] });
+  const configs = new Map([
+    ["22222222222222222", role("r2")],
+    ["33333333333333333", role("r3")],
+    ["55555555555555555", role("r5")],
+    ["66666666666666666", role("r6")],
+  ]);
+  const lookups = [];
+  const teams = await findUserTeams({
+    userId: "99999999999999999",
+    adminGuildIds: ["11111111111111111"],
+    botGuilds,
+    configs,
+    fetchMember: async (guildId) => {
+      lookups.push(guildId);
+      if (guildId === "66666666666666666") throw new Error("Discord down");
+      return { roles: guildId === "22222222222222222" || guildId === "55555555555555555" ? ["r2", "r5"] : [] };
+    },
+    teamDashboardEnabled: async (guildId) => guildId !== "55555555555555555",
+    profileNames: async () => new Map([["22222222222222222", "Zebra Crew"]]),
+  });
+  assert.deepEqual(teams.map((team) => [team.name, team.isAdmin]), [["Admin Server Team", true], ["Zebra Crew", false]]);
+  assert.equal(teams[0].icon, "https://cdn.discordapp.com/icons/11111111111111111/abc.png?size=128");
+  assert.equal(teams[1].icon, null);
+  // Server ohne Team-Rollen und Admin-Server brauchen keine Discord-Abfrage.
+  assert.deepEqual(lookups.sort(), ["22222222222222222", "33333333333333333", "55555555555555555", "66666666666666666"]);
+
+  // Admins sehen ihren Server auch bei deaktiviertem Team-Dashboard.
+  const adminOnly = await findUserTeams({
+    userId: "99999999999999999", adminGuildIds: ["55555555555555555"], botGuilds, configs,
+    fetchMember: async () => ({ roles: [] }), teamDashboardEnabled: async () => false, profileNames: async () => new Map(),
+  });
+  assert.deepEqual(adminOnly.map((team) => team.id), ["55555555555555555"]);
+});
+
+test("system status cards list the live services and mark the bot by its heartbeat", async () => {
+  const { buildSystemServices } = await import("../src/lib/server/system-status.mjs");
+  const now = 1_800_000_000_000;
+  const fresh = buildSystemServices({ heartbeat: { lastSeenAt: now - 12_000 }, now });
+  assert.deepEqual(fresh.map((service) => [service.name, service.status]), [
+    ["Website", "operational"], ["Dashboard", "operational"], ["Team-Dashboard", "operational"], ["Discord-Bot", "operational"],
+  ]);
+  assert.equal(fresh[3].detail, "Heartbeat vor 12 s");
+  assert.equal(buildSystemServices({ heartbeat: { lastSeenAt: now - 120_000 }, now })[3].status, "outage");
+  const none = buildSystemServices({ heartbeat: undefined, now })[3];
+  assert.deepEqual([none.status, none.detail], ["outage", "Kein Heartbeat"]);
+});

@@ -81,7 +81,7 @@ export function buildTeamRosterPayload({ headerText = "", style = "standard", gr
   return { content: "", embeds: [embed], allowed_mentions: { parse: [] } };
 }
 
-async function discordRequest(method, path, body) {
+export async function discordRequest(method, path, body) {
   const token = process.env.TOKEN;
   if (!token) throw new TeamRosterError("TOKEN fehlt in der .env.", 500);
   return fetch(`${DISCORD_API}${path}`, {

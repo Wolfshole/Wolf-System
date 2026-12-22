@@ -4,6 +4,9 @@ import { teamPageFailure } from "../../../lib/server/page-errors.mjs";
 import TeamSectionPreview from "../../../components/TeamSectionPreview.astro";
 import TeamDocumentsPage from "../../../components/TeamDocumentsPage.astro";
 import ActivityOverview from "../../../components/ActivityOverview.astro";
+import TeamsOverview from "../../../components/TeamsOverview.astro";
+import { loadUserTeams } from "../../../lib/server/user-teams.mjs";
+import { buildSystemServices } from "../../../lib/server/system-status.mjs";
 import {
   fetchBotGuildMember,
   fetchBotRoles,
@@ -18,6 +21,7 @@ import {
   getGuildTeamFeatures,
   getTeamProbations,
   getTeamPositions,
+  getBotHeartbeat,
 } from "../../../lib/server/db.mjs";
 import { defaultTeamFeatures } from "../../../lib/team-features.mjs";
 import { allTeamPermissionKeys, permissionsForTeamRoles } from "../../../lib/team-careers.mjs";
@@ -92,6 +96,14 @@ const today = new Date().toISOString().slice(0, 10);
 const pendingCount = probationRows.filter((row) =>
   row.status === "decision_pending" || (row.status === "active" && row.end_date < today),
 ).length;
+const teamsOverview = section === "dashboard"
+  ? await Promise.all([loadUserTeams(session), getBotHeartbeat()])
+      .then(([teams, heartbeat]) => ({ teams, services: buildSystemServices({ heartbeat }) }))
+      .catch((error) => {
+        console.error("[Team-Dashboard] Teams-Übersicht konnte nicht geladen werden:", error);
+        return { teams: [], services: buildSystemServices({ heartbeat: null }) };
+      })
+  : null;
 const pageTitles = {
   dashboard: "Dashboard",
   meins: "Meins",
@@ -186,6 +198,8 @@ const title = pageTitles[section] || "Team";
         <p class="empty-message">Probezeiten werden geladen …</p>
       </div>
     </main>
+  ) : section === "dashboard" ? (
+    <TeamsOverview userName={session.user.username} teams={teamsOverview.teams} currentGuildId={guildId} services={teamsOverview.services} />
   ) : section === "performance" ? (
     <ActivityOverview guildId={guildId} />
   ) : (

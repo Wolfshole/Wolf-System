@@ -1382,6 +1382,19 @@ export async function getGuildTicketPanels(guildId) {
   );
 }
 
+// Alle Ticket-Kategorien der Panels als Auswahl: Wert "<panelId>:<kategorieId>", Name "Kategorie (Panel)".
+export async function getGuildTicketCategoryOptions(guildId) {
+  const panels = await getGuildTicketPanels(guildId);
+  return panels.flatMap((panel) => {
+    let settings = {};
+    try { settings = JSON.parse(panel.settings_json || "{}"); } catch { settings = {}; }
+    const categories = Array.isArray(settings.categories) ? settings.categories : [];
+    return categories
+      .filter((category) => typeof category?.id === "string" && typeof category?.name === "string" && category.name.trim())
+      .map((category) => ({ id: `${panel.panel_id}:${category.id}`, name: `${category.name.trim()} (${panel.name})` }));
+  });
+}
+
 export async function saveGuildTicketPanel(guildId, panel) {
   if (mysqlPool) {
     await execute(`
@@ -1590,6 +1603,36 @@ const sanitizeTeamProfile = (profile) => {
     favicon: image(source.favicon),
   };
 };
+
+// Rollen-Konfiguration aller Server auf einmal (für die Teams-Übersicht): Map guildId -> { leadRoleIds, rankRoleIds }.
+export async function getAllGuildTeamConfigs() {
+  const rows = await selectMany("SELECT guild_id, lead_role_ids_json, rank_role_ids_json FROM guild_team_config");
+  const parse = (value) => {
+    try {
+      const list = JSON.parse(value || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  };
+  return new Map(rows.map((row) => [row.guild_id, {
+    leadRoleIds: parse(row.lead_role_ids_json),
+    rankRoleIds: parse(row.rank_role_ids_json),
+  }]));
+}
+
+// Team-Namen aus den Profilen der angegebenen Server: Map guildId -> Name (nur gesetzte Namen).
+export async function getGuildTeamProfileNames(guildIds) {
+  const names = new Map();
+  for (const guildId of guildIds) {
+    const row = await selectOne("SELECT profile_json FROM guild_team_config WHERE guild_id = ?", [guildId]);
+    try {
+      const name = JSON.parse(row?.profile_json || "{}").name;
+      if (typeof name === "string" && name.trim()) names.set(guildId, name.trim().slice(0, 60));
+    } catch { /* ungültiges Profil: Standardname verwenden */ }
+  }
+  return names;
+}
 
 export async function getGuildTeamProfile(guildId) {
   const row = await selectOne(

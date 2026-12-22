@@ -83,6 +83,7 @@ import {
 } from "../../../../lib/team-feature-settings.mjs";
 import { allTeamPermissionKeys, permissionsForTeamRoles } from "../../../../lib/team-careers.mjs";
 import { TeamRosterError, sendTeamRoster } from "../../../../lib/server/team-roster.mjs";
+import { getApplicationSettings, notifyNewApplication } from "../../../../lib/server/team-applications.mjs";
 
 export const prerender = false;
 
@@ -634,6 +635,10 @@ export async function POST({ request, params }) {
     if (!access.features.applications) {
       return new Response("Das Bewerbungs-System ist derzeit deaktiviert.", { status: 409 });
     }
+    const applicationSettings = await getApplicationSettings(params.guildId);
+    if (!applicationSettings.enabled) {
+      return new Response("Das Bewerbungs-System ist derzeit deaktiviert.", { status: 409 });
+    }
     if (!isDiscordId(access.session.user.id)) {
       return new Response("Ungültiges Discord-Profil.", { status: 403 });
     }
@@ -729,6 +734,13 @@ export async function POST({ request, params }) {
       }
       throw error;
     }
+    await notifyNewApplication({
+      guildId: params.guildId,
+      origin: new URL(request.url).origin,
+      positionTitle: position.title,
+      userId: access.session.user.id,
+      settings: applicationSettings,
+    });
     return Response.json({ ok: true }, { status: 201 });
   }
 
@@ -1175,7 +1187,8 @@ export async function POST({ request, params }) {
     if (!teamFeatureSettings[featureKey]) {
       return new Response("Unbekannte Einstellungsseite.", { status: 400 });
     }
-    const settings = sanitizeTeamFeatureSettings(featureKey, body.settings);
+    const previous = await getGuildTeamFeatureSettings(params.guildId, featureKey);
+    const settings = sanitizeTeamFeatureSettings(featureKey, body.settings, previous || {});
     const saved = await saveGuildTeamFeatureSettings(params.guildId, featureKey, settings);
     return Response.json({ ok: true, settings: saved });
   }

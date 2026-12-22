@@ -79,10 +79,12 @@ export const teamFeatureSettings = {
     ],
   },
   applications: {
+    subtitle: "Ausschreibungen und Bewerbungen, bearbeitet im Team-Dashboard.",
     fields: [
-      { key: "requireReview", label: "Jede Bewerbung manuell prüfen", description: "Bewerbungen müssen von der Teamleitung gesichtet werden.", default: true },
-      { key: "notifyApplicant", label: "Bewerber über Status informieren", description: "Bewerber erhalten eine Nachricht, sobald sich der Status ändert.", default: true },
-      { key: "autoClose", label: "Abgeschlossene Bewerbungen schließen", description: "Entschiedene Bewerbungen werden automatisch geschlossen.", default: true },
+      { key: "enabled", kind: "toggle", label: "Bewerbungen aktivieren", description: "Interessierte bewerben sich über eine öffentliche Seite, dein Team bearbeitet die Bewerbungen im Team-Dashboard.", default: true },
+      { key: "channelId", kind: "channel", label: "Kanal für neue Bewerbungen", required: true, description: "Hier meldet der Bot jede neue Bewerbung.", default: "" },
+      { key: "backgroundImage", kind: "image", label: "Hintergrundbild", required: true, description: "Wird hinter der öffentlichen Bewerbungsseite angezeigt.", maxLength: 4194304, default: "" },
+      { key: "ticketCategoryId", kind: "ticketCategory", label: "Ticket-Kategorie für Bewerber", description: "In dieser Kategorie eröffnet dein Team im Team-Dashboard ein Ticket mit einem Bewerber, zum Beispiel wenn dessen DMs geschlossen sind.", emptyLabel: "Keine (kein Ticket-Button)", default: "" },
     ],
   },
   probation: {
@@ -103,7 +105,8 @@ export function defaultTeamFeatureSettings(featureKey) {
 }
 
 // Füllt fehlende oder ungültige Werte mit den Standardwerten auf.
-export function sanitizeTeamFeatureSettings(featureKey, settings) {
+// `previous` sind die gespeicherten Werte: Bildfelder, die nicht mitgeschickt werden, bleiben dadurch erhalten.
+export function sanitizeTeamFeatureSettings(featureKey, settings, previous = {}) {
   const definition = teamFeatureSettings[featureKey];
   if (!definition) return {};
   const source = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
@@ -122,6 +125,18 @@ export function sanitizeTeamFeatureSettings(featureKey, settings) {
         const number = typeof value === "number" ? value : Number(value);
         if (!Number.isInteger(number)) return [field.key, field.default];
         return [field.key, Math.min(field.max ?? Number.MAX_SAFE_INTEGER, Math.max(field.min ?? 0, number))];
+      }
+      case "ticketCategory":
+        // Format "<panelId>:<kategorieId>", passend zu den Kategorien der Ticket-Panels.
+        return [field.key, typeof value === "string" && /^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$/.test(value) ? value : ""];
+      case "image": {
+        if (value === undefined) {
+          const kept = previous?.[field.key];
+          return [field.key, typeof kept === "string" ? kept : field.default];
+        }
+        const valid = typeof value === "string" && value.length <= (field.maxLength ?? 4194304) &&
+          /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
+        return [field.key, valid ? value : ""];
       }
       case "select":
         return [field.key, field.options?.some((option) => option.value === value) ? value : field.default];
