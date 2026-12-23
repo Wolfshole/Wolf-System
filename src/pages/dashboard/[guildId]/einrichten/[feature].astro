@@ -63,7 +63,7 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
       <div class="feat-card-head"><h2>Einstellungen</h2></div>
       <div class="feat-grid">
         {definition.fields.map((field) => (
-          <div class="feat-field">
+          <div class="feat-field" data-col={field.column} data-show-when={field.showWhen} hidden={field.showWhen ? settings[field.showWhen] !== true : false}>
             <span class="feat-label">{field.label}{field.required ? <span class="feat-required" aria-hidden="true">*</span> : null}</span>
             <small>{field.description}</small>
             {(field.kind ?? "toggle") === "toggle" ? (
@@ -163,6 +163,16 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
         if (!response.ok) throw new Error((await response.text()) || "Die Änderungen konnten nicht gespeichert werden.");
       },
     });
+
+    // Felder mit data-show-when erscheinen nur, solange der zugehörige Schalter an ist.
+    const syncConditionalFields = () => {
+      form.querySelectorAll("[data-show-when]").forEach((field) => {
+        const trigger = form.querySelector(`input[name="${field.dataset.showWhen}"]`);
+        field.hidden = !(trigger && trigger.checked);
+      });
+    };
+    form.addEventListener("change", syncConditionalFields);
+    syncConditionalFields();
 
     form.querySelectorAll("textarea[data-feat-counter]").forEach((area) => {
       const counter = form.querySelector(`[data-feat-counter-for="${area.name}"]`);
@@ -283,6 +293,9 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
   .feat-card-head { padding: 18px 20px; border-bottom: 1px solid #30313a; }
   .feat-card-head h2 { margin: 0; font-size: 17px; }
   .feat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 44px; padding: 20px; }
+  .feat-field[hidden] { display: none; }
+  .feat-field[data-col="1"] { grid-column: 1; }
+  .feat-field[data-col="2"] { grid-column: 2; }
   .feat-field { display: grid; gap: 8px; color: #e3e2e8; align-content: start; }
   .feat-label { font-size: 13px; font-weight: 650; }
   .feat-field small { color: #9698a5; font-size: 12px; font-weight: 400; line-height: 1.55; }
@@ -325,6 +338,7 @@ const dashboardHref = `/team-dashboard/${guildId}${feature?.dashboardSection ? `
   .feat-status { min-height: 18px; margin: 0; padding: 14px 20px 0; border-top: 1px solid #30313a; color: #a4d5b1; font-size: 12px; }
   @media (max-width: 760px) {
     .feat-grid { grid-template-columns: 1fr; }
+    .feat-field[data-col] { grid-column: auto; }
     .feat-footer { flex-direction: column; align-items: stretch; }
     .feat-heading { flex-wrap: wrap; }
     .feat-open { margin-left: 0; }

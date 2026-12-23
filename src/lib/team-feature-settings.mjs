@@ -58,10 +58,11 @@ export const teamFeatureSettings = {
     ],
   },
   concerns: {
+    subtitle: "Mitglieder senden Anliegen an die Leitung.",
     fields: [
-      { key: "anonymous", label: "Anonyme Anliegen erlauben", description: "Mitglieder können Anliegen ohne Namen an die Teamleitung senden.", default: true },
-      { key: "allowAttachments", label: "Anhänge erlauben", description: "An Anliegen können Dateien und Bilder angehängt werden.", default: true },
-      { key: "notifyLeads", label: "Teamleitung sofort benachrichtigen", description: "Neue Anliegen werden der Teamleitung umgehend gemeldet.", default: true },
+      { key: "enabled", kind: "toggle", column: 1, label: "Kummerkasten aktivieren", description: "Teammitglieder können der Leitung anonym Beschwerden und Anliegen schicken.", default: true },
+      { key: "logEnabled", kind: "toggle", column: 1, label: "Log aktivieren", description: "Der Bot meldet neue Anliegen zusätzlich in einem Discord-Kanal.", default: false },
+      { key: "logChannelId", kind: "channel", column: 2, showWhen: "logEnabled", label: "Log-Kanal", required: true, description: "Hier meldet der Bot jedes neue Anliegen, ohne den Inhalt zu zeigen.", default: "" },
     ],
   },
   appeals: {

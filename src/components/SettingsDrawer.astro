@@ -1,0 +1,231 @@
+---
+/**
+ * Seitenfenster „Einstellungen“ (öffnet sich über jeden Link mit data-open-settings).
+ * Ohne JavaScript führt der Link weiter auf /dashboard/einstellungen.
+ */
+import { translator } from "../lib/i18n.mjs";
+import { APP_VERSION } from "../lib/version.mjs";
+
+const { user, avatarUrl, preferences = {} } = Astro.props;
+const language = preferences.language === "en" ? "en" : "de";
+const t = translator(language);
+const text = language === "en"
+  ? {
+      section: "APPEARANCE",
+      theme: "Theme",
+      freeTitle: "Wolf is 100% free",
+      freeText: "All features are available to you at no cost. There are no subscriptions, billing details or partner deals.",
+      saving: t("autoSaveSaving"),
+      version: "Version",
+      privacy: "Privacy policy",
+      terms: "Terms of use",
+    }
+  : {
+      section: "DARSTELLUNG",
+      theme: "Theme",
+      freeTitle: "Wolf ist 100 % kostenlos",
+      freeText: "Alle Funktionen stehen dir ohne Kosten zur Verfügung. Es gibt keine Abos, keine Rechnungsdaten und keine Partner-Deals.",
+      saving: t("autoSaveSaving"),
+      version: "Version",
+      privacy: "Datenschutzerklärung",
+      terms: "Nutzungsbedingungen",
+    };
+const theme = ["dark", "system", "custom"].includes(preferences.theme) ? preferences.theme : "dark";
+const shortVersion = String(APP_VERSION).slice(0, 7);
+---
+
+<div class="sd" data-settings-drawer hidden>
+  <div class="sd-backdrop" data-settings-close></div>
+  <aside class="sd-panel" role="dialog" aria-modal="true" aria-labelledby="sd-title" tabindex="-1">
+    <header class="sd-header">
+      <img src={avatarUrl} alt="" width="40" height="40" />
+      <div>
+        <strong id="sd-title">{user.username}</strong>
+        <small>{t("discordAccount")}</small>
+      </div>
+      <button type="button" class="sd-close" data-settings-close aria-label={t("close")}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+
+    <div class="sd-body">
+      <form data-settings-form data-endpoint="/api/dashboard/profile"
+        data-saving={text.saving} data-saved={t("autoSaveSaved")} data-failed={t("autoSaveFailed")}>
+        <p class="sd-section">{text.section}</p>
+
+        <label class="sd-label" for="sd-language">{t("language")}</label>
+        <div class="sd-select">
+          <select id="sd-language" name="language">
+            <option value="de" selected={language === "de"}>{t("german")}</option>
+            <option value="en" selected={language === "en"}>{t("english")}</option>
+          </select>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+
+        <label class="sd-label" for="sd-theme">{text.theme}</label>
+        <div class="sd-select">
+          <select id="sd-theme" name="theme">
+            <option value="dark" selected={theme === "dark"}>{t("dark")}</option>
+            <option value="system" selected={theme === "system"}>{t("system")}</option>
+            <option value="custom" selected={theme === "custom"}>{t("custom")}</option>
+          </select>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+
+        <fieldset class="sd-colors" data-custom-colors hidden={theme !== "custom"}>
+          <label>{t("backgroundColor")}<input type="color" name="background_color" value={preferences.background_color || "#111114"} /></label>
+          <label>{t("surfaceColor")}<input type="color" name="surface_color" value={preferences.surface_color || "#18181b"} /></label>
+          <label>{t("accentColor")}<input type="color" name="accent_color" value={preferences.accent_color || "#6366f1"} /></label>
+        </fieldset>
+
+        <p class="sd-status" data-settings-status role="status" aria-live="polite"></p>
+      </form>
+
+      <section class="sd-free">
+        <strong>{text.freeTitle}</strong>
+        <p>{text.freeText}</p>
+      </section>
+    </div>
+
+    <footer class="sd-footer">
+      <span>{text.version} {shortVersion}</span>
+      <nav aria-label={`${text.privacy}, ${text.terms}`}>
+        <a href="/datenschutz">{text.privacy}</a>
+        <a href="/nutzungsbedingungen">{text.terms}</a>
+      </nav>
+    </footer>
+  </aside>
+</div>
+
+<style is:global>
+  .sd[hidden] { display: none; }
+  .sd { position: fixed; inset: 0; z-index: 1000; }
+  .sd-backdrop { position: absolute; inset: 0; background: #05060ab3; opacity: 0; transition: opacity .2s ease; }
+  .sd-panel { position: absolute; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: min(437px, 100vw); border-left: 1px solid #24252c; color: #f2f2f6; background: #111114; box-shadow: -24px 0 60px #00000066; transform: translateX(100%); transition: transform .22s ease; }
+  .sd.is-open .sd-backdrop { opacity: 1; }
+  .sd.is-open .sd-panel { transform: none; }
+  .sd-panel:focus { outline: none; }
+  @media (prefers-reduced-motion: reduce) { .sd-backdrop, .sd-panel { transition: none; } }
+
+  .sd-header { display: flex; align-items: center; gap: 12px; padding: 20px 24px; border-bottom: 1px solid #24252c; }
+  .sd-header img { border-radius: 50%; object-fit: cover; }
+  .sd-header div { display: grid; min-width: 0; flex: 1; }
+  .sd-header strong { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+  .sd-header small { color: #8a8c99; font-size: 13px; }
+  .sd-close { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 6px; color: #c9cad3; background: transparent; cursor: pointer; }
+  .sd-close:hover { background: #ffffff12; }
+
+  .sd-body { flex: 1; overflow-y: auto; padding: 24px; display: grid; align-content: start; gap: 24px; }
+  .sd-section { margin: 0 0 14px; color: #8a8c99; font-size: 12px; font-weight: 650; letter-spacing: .06em; }
+  .sd-label { display: block; margin: 14px 0 8px; font-size: 15px; font-weight: 650; }
+  .sd-select { position: relative; }
+  .sd-select select { appearance: none; width: 100%; height: 44px; padding: 0 40px 0 14px; border: 1px solid #34363f; border-radius: 8px; color: #f2f2f6; background: #101116; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+  .sd-select select:focus-visible { outline: 2px solid #6366f1; outline-offset: 1px; }
+  .sd-select svg { position: absolute; top: 14px; right: 13px; color: #8a8c99; pointer-events: none; }
+  .sd-colors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0 0; padding: 0; border: 0; }
+  .sd-colors[hidden] { display: none; }
+  .sd-colors label { display: grid; gap: 6px; color: #8a8c99; font-size: 12px; }
+  .sd-colors input { width: 100%; height: 36px; padding: 2px; border: 1px solid #34363f; border-radius: 6px; background: #101116; cursor: pointer; }
+  .sd-status { min-height: 18px; margin: 12px 0 0; color: #8a8c99; font-size: 12px; }
+  .sd-status[data-tone="ok"] { color: #7fd3a3; }
+  .sd-status[data-tone="error"] { color: #f08a96; }
+
+  .sd-free { display: grid; gap: 8px; padding: 18px 20px; border: 1px solid #4b4fb8; border-radius: 12px; background: #141628; }
+  .sd-free strong { font-size: 16px; }
+  .sd-free p { margin: 0; color: #a7a9c0; font-size: 13px; line-height: 1.55; }
+
+  .sd-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; padding: 16px 24px; border-top: 1px solid #24252c; color: #8a8c99; font-size: 12px; }
+  .sd-footer nav { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .sd-footer a { color: inherit; text-decoration: none; }
+  .sd-footer a:hover { color: #f2f2f6; text-decoration: underline; }
+</style>
+
+<script>
+  const drawer = document.querySelector("[data-settings-drawer]");
+  if (drawer) setupSettingsDrawer(drawer);
+
+  function setupSettingsDrawer(drawer) {
+    const panel = drawer.querySelector(".sd-panel");
+    const form = drawer.querySelector("[data-settings-form]");
+    const status = drawer.querySelector("[data-settings-status]");
+    const colors = drawer.querySelector("[data-custom-colors]");
+    let lastFocused = null;
+    let needsReload = false;
+
+    const focusable = () => [...panel.querySelectorAll("a[href], button, select, input, [tabindex]:not([tabindex='-1'])")]
+      .filter((element) => !element.disabled && element.offsetParent !== null);
+
+    function open() {
+      lastFocused = document.activeElement;
+      drawer.hidden = false;
+      document.documentElement.style.overflow = "hidden";
+      requestAnimationFrame(() => {
+        drawer.classList.add("is-open");
+        (panel.querySelector(".sd-close") || panel).focus();
+      });
+    }
+
+    function close() {
+      if (needsReload) { window.location.reload(); return; }
+      drawer.classList.remove("is-open");
+      document.documentElement.style.overflow = "";
+      const hide = () => { drawer.hidden = true; };
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) hide();
+      else setTimeout(hide, 220);
+      if (lastFocused && typeof lastFocused.focus === "function") lastFocused.focus();
+    }
+
+    document.addEventListener("click", (event) => {
+      const trigger = event.target.closest("[data-open-settings]");
+      if (!trigger || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      // Ein geöffnetes Profilmenü (details) schließen, bevor das Fenster erscheint.
+      trigger.closest("details")?.removeAttribute("open");
+      open();
+    });
+    drawer.addEventListener("click", (event) => { if (event.target.closest("[data-settings-close]")) close(); });
+    document.addEventListener("keydown", (event) => {
+      if (drawer.hidden) return;
+      if (event.key === "Escape") { event.preventDefault(); close(); return; }
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    });
+
+    const setStatus = (message, tone = "") => { status.textContent = message; status.dataset.tone = tone; };
+    let saving = false;
+    async function save({ reload }) {
+      if (saving) return;
+      saving = true;
+      setStatus(form.dataset.saving);
+      try {
+        const response = await fetch(form.dataset.endpoint, {
+          method: "POST",
+          headers: { "x-wolf-autosave": "true" },
+          body: new FormData(form),
+          credentials: "same-origin",
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        setStatus(form.dataset.saved, "ok");
+        // Sprache und Theme werden serverseitig gesetzt, daher die Seite neu laden.
+        // Beim Eigenen Design bleibt das Fenster offen, bis die Farben fertig sind (Neuladen beim Schließen).
+        if (reload) setTimeout(() => window.location.reload(), 350);
+        else needsReload = true;
+        saving = false;
+      } catch {
+        saving = false;
+        setStatus(form.dataset.failed, "error");
+      }
+    }
+
+    form.addEventListener("change", (event) => {
+      const { name, value } = event.target;
+      if (name === "theme") colors.hidden = value !== "custom";
+      save({ reload: name === "language" || (name === "theme" && value !== "custom") });
+    });
+  }
+</script>

@@ -1280,3 +1280,38 @@ test("system status cards list the live services and mark the bot by its heartbe
   const none = buildSystemServices({ heartbeat: undefined, now })[3];
   assert.deepEqual([none.status, none.detail], ["outage", "Kein Heartbeat"]);
 });
+
+test("concern log settings default to off and the log announces concerns without their content", async () => {
+  const { sanitizeTeamFeatureSettings } = await import("../src/lib/team-feature-settings.mjs");
+  assert.deepEqual(sanitizeTeamFeatureSettings("concerns", {}), { enabled: true, logEnabled: false, logChannelId: "" });
+  assert.deepEqual(Object.keys(sanitizeTeamFeatureSettings("concerns", { anonymous: true })), ["enabled", "logEnabled", "logChannelId"]);
+
+  const { logNewConcern } = await import("../src/lib/server/team-log.mjs");
+  process.env.TOKEN = "test-token";
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ target: String(url), body: JSON.parse(options.body) });
+    return new Response("{}", { status: 200 });
+  };
+  try {
+    const base = { guildId: "16345678901234567", origin: "https://example.test", userId: "26345678901234567" };
+    const on = { logEnabled: true, logChannelId: "36345678901234567" };
+    assert.equal(await logNewConcern({ ...base, isAnonymous: true, settings: on }), true);
+    assert.equal(calls[0].target, "https://discord.com/api/v10/channels/36345678901234567/messages");
+    assert.deepEqual(calls[0].body.allowed_mentions, { parse: [] });
+    assert.equal(calls[0].body.embeds[0].description, "Ein Teammitglied hat anonym ein Anliegen eingereicht.");
+    assert.doesNotMatch(JSON.stringify(calls[0].body), /26345678901234567/);
+    assert.match(calls[0].body.embeds[0].fields[0].value, /\/team-dashboard\/16345678901234567\/kummerkasten/);
+
+    await logNewConcern({ ...base, isAnonymous: false, settings: on });
+    assert.match(calls[1].body.embeds[0].description, /<@26345678901234567> hat ein Anliegen eingereicht/);
+
+    calls.length = 0;
+    assert.equal(await logNewConcern({ ...base, isAnonymous: false, settings: { logEnabled: false, logChannelId: "36345678901234567" } }), false);
+    assert.equal(await logNewConcern({ ...base, isAnonymous: false, settings: { logEnabled: true, logChannelId: "" } }), false);
+    assert.equal(calls.length, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -1,7 +1,8 @@
 ---
 import { APP_VERSION } from "../lib/version.mjs";
 import VersionBanner from "./VersionBanner.astro";
-import { getGuildTeamProfile } from "../lib/server/db.mjs";
+import SettingsDrawer from "./SettingsDrawer.astro";
+import { getGuildTeamProfile, getUserPreferences } from "../lib/server/db.mjs";
 
 const {
   user,
@@ -14,6 +15,7 @@ const {
 } = Astro.props;
 
 const profile = await getGuildTeamProfile(guild.id);
+const preferences = await getUserPreferences(user.id);
 const bannerSrc = profile.banner || "";
 const logoSrc = profile.logo || "";
 const faviconSrc = profile.favicon || "/wolf-icon.png";
@@ -154,7 +156,7 @@ const breadcrumbGroup = visibleNavGroups.find((group) => group.items.some((item)
             <a href="/nutzungsbedingungen">▧ <span>Nutzungsbedingungen</span></a>
             <a href="https://discord.com" target="_blank" rel="noreferrer">☁ <span>Support-Discord ↗</span></a>
           </div>
-          <a class="account-row" href="/dashboard/einstellungen">
+          <a class="account-row" href="/dashboard/einstellungen" data-open-settings>
             <img src={userAvatar} alt="" /><strong>{user.username}</strong><span>♧</span>
           </a>
         </div>
@@ -208,6 +210,7 @@ const breadcrumbGroup = visibleNavGroups.find((group) => group.items.some((item)
         for (const group of navGroups) group.addEventListener("toggle", persist);
       }
     </script>
+    <SettingsDrawer user={user} avatarUrl={userAvatar} preferences={preferences} />
     <VersionBanner version={APP_VERSION} />
   </body>
 </html>

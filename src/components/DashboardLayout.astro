@@ -2,6 +2,7 @@
 import { translator } from "../lib/i18n.mjs";
 import { APP_VERSION } from "../lib/version.mjs";
 import VersionBanner from "./VersionBanner.astro";
+import SettingsDrawer from "./SettingsDrawer.astro";
 
 const {
   user,
@@ -129,7 +130,7 @@ const avatarUrl = user.avatar
               </summary>
               <div class="profile-popover">
                 <div class="popover-user"><img src={avatarUrl} alt="" /><span>{user.username}<small>{t("discordAccount")}</small></span></div>
-                <a href="/dashboard/einstellungen">⚙ <span>{t("settings")}</span></a>
+                <a href="/dashboard/einstellungen" data-open-settings>⚙ <span>{t("settings")}</span></a>
                 <a href="/dashboard/verbindungen">⌁ <span>{t("connections")}</span></a>
                 <form action="/api/auth/logout" method="POST">
                   <button type="submit">↗ <span>{t("logout")}</span></button>
@@ -155,7 +156,7 @@ const avatarUrl = user.avatar
               </summary>
               <div class="profile-popover">
                 <div class="popover-user"><img src={avatarUrl} alt="" /><span>{user.username}<small>{t("discordAccount")}</small></span></div>
-                <a href="/dashboard/einstellungen">⚙ <span>{t("settings")}</span></a>
+                <a href="/dashboard/einstellungen" data-open-settings>⚙ <span>{t("settings")}</span></a>
                 <a href="/dashboard/verbindungen">⌁ <span>{t("connections")}</span></a>
                 <form action="/api/auth/logout" method="POST">
                   <button type="submit">↗ <span>{t("logout")}</span></button>
@@ -213,6 +214,7 @@ const avatarUrl = user.avatar
         });
       }
     </script>
+    <SettingsDrawer user={user} avatarUrl={avatarUrl} preferences={preferences} />
     <VersionBanner
       version={APP_VERSION}
       title={t("versionBannerTitle")}

@@ -84,6 +84,7 @@ import {
 import { allTeamPermissionKeys, permissionsForTeamRoles } from "../../../../lib/team-careers.mjs";
 import { TeamRosterError, sendTeamRoster } from "../../../../lib/server/team-roster.mjs";
 import { getApplicationSettings, notifyNewApplication } from "../../../../lib/server/team-applications.mjs";
+import { getConcernSettings, logNewConcern } from "../../../../lib/server/team-log.mjs";
 
 export const prerender = false;
 
@@ -578,6 +579,8 @@ export async function POST({ request, params }) {
     const workspaceFeature = { complaint: "concerns", appeal: "appeals", document: "documents", calendar: "calendar", todo: "calendar" }[type];
     if (workspaceFeature && !access.features[workspaceFeature]) return new Response("Dieses Team-Modul ist derzeit deaktiviert.", { status: 409 });
     if (type === "complaint" && !access.isTeamMember) return new Response("Nur Teammitglieder können hier ein Anliegen einreichen.", { status: 403 });
+    const concernSettings = type === "complaint" ? await getConcernSettings(params.guildId) : null;
+    if (concernSettings && !concernSettings.enabled) return new Response("Der Kummerkasten ist derzeit deaktiviert.", { status: 409 });
     if (type !== "complaint" && !(access.isAdmin || access.isLead)) {
       return new Response("Nur die Teamleitung darf diesen Eintrag erstellen.", { status: 403 });
     }
@@ -607,6 +610,15 @@ export async function POST({ request, params }) {
       isAnonymous, title: title || (type === "complaint" ? "Anliegen" : ""), body: content,
       status, startAt, endAt, metadata,
     });
+    if (concernSettings) {
+      await logNewConcern({
+        guildId: params.guildId,
+        origin: new URL(request.url).origin,
+        userId: access.session.user.id,
+        isAnonymous,
+        settings: concernSettings,
+      });
+    }
     return Response.json({ ok: true }, { status: 201 });
   }
 
