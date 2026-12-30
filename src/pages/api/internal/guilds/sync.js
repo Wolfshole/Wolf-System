@@ -3,6 +3,7 @@ import {
   recordBotHeartbeat,
   replaceBotGuilds,
 } from "../../../../lib/server/db.mjs";
+import { cleanBotVersion } from "../../../../lib/status.mjs";
 
 export const prerender = false;
 
@@ -39,6 +40,6 @@ export async function POST({ request }) {
   }
 
   await replaceBotGuilds(body.guilds);
-  await recordBotHeartbeat(body.guilds.length);
+  await recordBotHeartbeat(body.guilds.length, Date.now(), cleanBotVersion(body.version));
   return Response.json({ synced: body.guilds.length });
 }

@@ -1,5 +1,8 @@
 const axios = require("axios");
 const { PermissionFlagsBits } = require("discord.js");
+const { resolveRelease } = require("./version");
+
+const BOT_VERSION = resolveRelease();
 
 const API_URL =
   process.env.API_URL || process.env.DASHBOARD_URL || "http://localhost:4321";
@@ -203,7 +206,7 @@ async function syncBotGuilds(botClient, { quiet = false } = {}) {
       name,
       icon,
     }));
-    await client.post("/api/internal/guilds/sync", { guilds });
+    await client.post("/api/internal/guilds/sync", { guilds, version: BOT_VERSION });
     if (!quiet) {
       console.log(`[API] ${guilds.length} Server mit dem Dashboard synchronisiert.`);
     }

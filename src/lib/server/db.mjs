@@ -328,7 +328,8 @@ if (useMysql) {
     CREATE TABLE IF NOT EXISTS bot_heartbeat (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       last_seen_at INTEGER NOT NULL,
-      guild_count INTEGER NOT NULL
+      guild_count INTEGER NOT NULL,
+      version TEXT
     );
 
     CREATE TABLE IF NOT EXISTS status_checks (
@@ -414,6 +415,13 @@ if (useMysql) {
     CREATE INDEX IF NOT EXISTS user_notifications_unread_idx
       ON user_notifications (user_id, read_at, id DESC);
   `);
+
+  const botHeartbeatColumns = new Set(
+    sqliteDatabase.prepare("PRAGMA table_info(bot_heartbeat)").all().map((column) => column.name),
+  );
+  if (!botHeartbeatColumns.has("version")) {
+    sqliteDatabase.exec("ALTER TABLE bot_heartbeat ADD COLUMN version TEXT");
+  }
 
   const teamPositionColumns = new Set(
     sqliteDatabase.prepare("PRAGMA table_info(team_positions)").all().map((column) => column.name),
@@ -742,7 +750,8 @@ if (useMysql) {
     `CREATE TABLE IF NOT EXISTS bot_heartbeat (
       id TINYINT PRIMARY KEY,
       last_seen_at BIGINT NOT NULL,
-      guild_count INT NOT NULL
+      guild_count INT NOT NULL,
+      version VARCHAR(32) NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS status_checks (
       service_id VARCHAR(32) NOT NULL,
@@ -875,6 +884,16 @@ if (useMysql) {
       AND table_name = 'guild_team_config'
       AND column_name = 'profile_json'
   `);
+  const [botHeartbeatVersionColumns] = await mysqlPool.query(`
+    SELECT COLUMN_NAME
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'bot_heartbeat'
+      AND column_name = 'version'
+  `);
+  if (botHeartbeatVersionColumns.length === 0) {
+    await mysqlPool.query("ALTER TABLE bot_heartbeat ADD COLUMN version VARCHAR(32) NULL");
+  }
   if (teamConfigProfileColumns.length === 0) {
     await mysqlPool.query("ALTER TABLE guild_team_config ADD COLUMN profile_json LONGTEXT NULL");
   } else if (teamConfigProfileColumns[0].IS_NULLABLE === "NO") {
@@ -1112,7 +1131,7 @@ export async function migrateSqliteToMysql(sourcePath) {
     ],
     oauth_states: ["state_hash", "kind", "guild_id", "session_hash", "expires_at"],
     bot_guilds: ["guild_id", "name", "icon"],
-    bot_heartbeat: ["id", "last_seen_at", "guild_count"],
+    bot_heartbeat: ["id", "last_seen_at", "guild_count", "version"],
     status_checks: ["service_id", "checked_at", "is_up", "latency_ms"],
     status_incidents: ["id", "service_id", "started_at", "resolved_at"],
     warnings: ["id", "guild_id", "user_id", "moderator_id", "reason", "created_at"],
@@ -2744,29 +2763,31 @@ export async function replaceBotGuilds(guilds) {
   });
 }
 
-export async function recordBotHeartbeat(guildCount, checkedAt = Date.now()) {
+export async function recordBotHeartbeat(guildCount, checkedAt = Date.now(), version = null) {
   if (mysqlPool) {
     await execute(`
-      INSERT INTO bot_heartbeat (id, last_seen_at, guild_count)
-      VALUES (1, ?, ?)
+      INSERT INTO bot_heartbeat (id, last_seen_at, guild_count, version)
+      VALUES (1, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         last_seen_at = VALUES(last_seen_at),
-        guild_count = VALUES(guild_count)
-    `, [checkedAt, guildCount]);
+        guild_count = VALUES(guild_count),
+        version = COALESCE(VALUES(version), version)
+    `, [checkedAt, guildCount, version]);
     return;
   }
   await execute(`
-    INSERT INTO bot_heartbeat (id, last_seen_at, guild_count)
-    VALUES (1, ?, ?)
+    INSERT INTO bot_heartbeat (id, last_seen_at, guild_count, version)
+    VALUES (1, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       last_seen_at = excluded.last_seen_at,
-      guild_count = excluded.guild_count
-  `, [checkedAt, guildCount]);
+      guild_count = excluded.guild_count,
+      version = COALESCE(excluded.version, bot_heartbeat.version)
+  `, [checkedAt, guildCount, version]);
 }
 
 export async function getBotHeartbeat() {
   return await selectOne(
-    "SELECT last_seen_at AS lastSeenAt, guild_count AS guildCount FROM bot_heartbeat WHERE id = 1",
+    "SELECT last_seen_at AS lastSeenAt, guild_count AS guildCount, version FROM bot_heartbeat WHERE id = 1",
   );
 }
 

@@ -8,3 +8,8 @@ export const statusServices = [
 ];
 
 export const statusMonitorIntervalMs = 60_000;
+
+// Versionskennung, die der Bot meldet (z. B. "1.0.0"). Alles Ungültige wird verworfen.
+export function cleanBotVersion(value) {
+  return typeof value === "string" && /^[0-9A-Za-z][0-9A-Za-z._+-]{0,31}$/.test(value) ? value : null;
+}

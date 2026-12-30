@@ -1315,3 +1315,56 @@ test("concern log settings default to off and the log announces concerns without
     globalThis.fetch = realFetch;
   }
 });
+
+test("the bot version is stored with the heartbeat, kept when a sync omits it, and cleaned", async () => {
+  const { cleanBotVersion } = await import("../src/lib/status.mjs");
+  assert.equal(cleanBotVersion("1.0.0"), "1.0.0");
+  assert.equal(cleanBotVersion("2.3.1-beta+7"), "2.3.1-beta+7");
+  for (const bad of ["", " 1.0", "<script>", "a".repeat(33), 5, null, undefined, "1.0 0"]) {
+    assert.equal(cleanBotVersion(bad), null, String(bad));
+  }
+
+  await databaseModule.recordBotHeartbeat(3, 1_800_000_000_000, "1.2.3");
+  assert.deepEqual({ ...(await databaseModule.getBotHeartbeat()) }, { lastSeenAt: 1_800_000_000_000, guildCount: 3, version: "1.2.3" });
+  // Ein älterer Bot ohne Version überschreibt die bekannte Version nicht.
+  await databaseModule.recordBotHeartbeat(4, 1_800_000_060_000, null);
+  assert.deepEqual({ ...(await databaseModule.getBotHeartbeat()) }, { lastSeenAt: 1_800_000_060_000, guildCount: 4, version: "1.2.3" });
+  await databaseModule.recordBotHeartbeat(4, 1_800_000_120_000, "1.3.0");
+  assert.equal((await databaseModule.getBotHeartbeat()).version, "1.3.0");
+});
+
+test("release versions combine the package version with the commit count and never invent a number", async () => {
+  const { createRequire } = await import("node:module");
+  const { execSync } = await import("node:child_process");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { formatRelease, readBuildCount, resolveRelease } = createRequire(import.meta.url)("../utils/version.js");
+
+  assert.equal(formatRelease("1.0.0", 412), "1.0.0.412");
+  assert.equal(formatRelease("1.0.0", null), "1.0.0");
+  assert.equal(formatRelease("1.0.0", 0), "1.0.0");
+
+  // Vorgegebene Build-Nummer hat Vorrang.
+  assert.equal(readBuildCount(tmpdir(), { WOLF_BUILD_NUMBER: "77" }), 77);
+  assert.equal(readBuildCount(tmpdir(), { WOLF_BUILD_NUMBER: "abc" }), null);
+  assert.match(resolveRelease(undefined, { WOLF_BUILD_NUMBER: "5" }), /^\d+\.\d+\.\d+\.5$/);
+
+  const run = (cwd, command) => execSync(command, { cwd, stdio: "pipe" }).toString();
+  const origin = mkdtempSync(join(tmpdir(), "wolf-version-"));
+  run(origin, "git init -q");
+  run(origin, 'git config user.email "t@example.test" && git config user.name "Test"');
+  for (let index = 1; index <= 3; index += 1) {
+    writeFileSync(join(origin, "file.txt"), String(index));
+    run(origin, `git add . && git commit -q -m "commit ${index}"`);
+  }
+  assert.equal(readBuildCount(origin, {}), 3);
+
+  // Flacher Klon: Der Verlauf fehlt, deshalb gibt es keine Nummer statt einer falschen.
+  const shallow = mkdtempSync(join(tmpdir(), "wolf-version-shallow-"));
+  run(shallow, `git clone -q --depth 1 file://${origin} clone`);
+  assert.equal(readBuildCount(join(shallow, "clone"), {}), null);
+
+  // Kein Git-Verzeichnis: ebenfalls keine Nummer.
+  assert.equal(readBuildCount(mkdtempSync(join(tmpdir(), "wolf-version-none-")), {}), null);
+});

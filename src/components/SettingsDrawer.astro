@@ -4,7 +4,8 @@
  * Ohne JavaScript führt der Link weiter auf /dashboard/einstellungen.
  */
 import { translator } from "../lib/i18n.mjs";
-import { APP_VERSION } from "../lib/version.mjs";
+import { APP_RELEASE } from "../lib/version.mjs";
+import { getBotHeartbeat } from "../lib/server/db.mjs";
 
 const { user, avatarUrl, preferences = {} } = Astro.props;
 const language = preferences.language === "en" ? "en" : "de";
@@ -13,25 +14,30 @@ const text = language === "en"
   ? {
       section: "APPEARANCE",
       theme: "Theme",
-      freeTitle: "Wolf is 100% free",
-      freeText: "All features are available to you at no cost. There are no subscriptions, billing details or partner deals.",
       saving: t("autoSaveSaving"),
-      version: "Version",
-      privacy: "Privacy policy",
-      terms: "Terms of use",
+      backend: "Backend",
+      frontend: "Frontend",
+      backendHint: "Version of the Discord bot",
+      frontendHint: "Version of this dashboard",
     }
   : {
       section: "DARSTELLUNG",
       theme: "Theme",
-      freeTitle: "Wolf ist 100 % kostenlos",
-      freeText: "Alle Funktionen stehen dir ohne Kosten zur Verfügung. Es gibt keine Abos, keine Rechnungsdaten und keine Partner-Deals.",
       saving: t("autoSaveSaving"),
-      version: "Version",
-      privacy: "Datenschutzerklärung",
-      terms: "Nutzungsbedingungen",
+      backend: "Backend",
+      frontend: "Frontend",
+      backendHint: "Version des Discord-Bots",
+      frontendHint: "Version dieses Dashboards",
     };
 const theme = ["dark", "system", "custom"].includes(preferences.theme) ? preferences.theme : "dark";
-const shortVersion = String(APP_VERSION).slice(0, 7);
+// Frontend = dieses Dashboard, Backend = der Discord-Bot, der seine Version beim Synchronisieren meldet.
+// Beide Versionen bestehen aus der Paketversion und der Anzahl der Commits, z. B. "1.0.0.412".
+const frontendVersion = APP_RELEASE;
+const heartbeat = await getBotHeartbeat().catch(() => null);
+const backendVersion = heartbeat?.version || "–";
+// Die Build-Nummer unterscheidet sich naturgemäß; als abweichend gilt nur eine andere Hauptversion (x.y.z).
+const baseOf = (version) => String(version).split(".").slice(0, 3).join(".");
+const outdated = Boolean(heartbeat?.version) && baseOf(heartbeat.version) !== baseOf(frontendVersion);
 ---
 
 <div class="sd" data-settings-drawer hidden>
@@ -80,19 +86,17 @@ const shortVersion = String(APP_VERSION).slice(0, 7);
 
         <p class="sd-status" data-settings-status role="status" aria-live="polite"></p>
       </form>
-
-      <section class="sd-free">
-        <strong>{text.freeTitle}</strong>
-        <p>{text.freeText}</p>
-      </section>
     </div>
 
     <footer class="sd-footer">
-      <span>{text.version} {shortVersion}</span>
-      <nav aria-label={`${text.privacy}, ${text.terms}`}>
-        <a href="/datenschutz">{text.privacy}</a>
-        <a href="/nutzungsbedingungen">{text.terms}</a>
-      </nav>
+      <span title={text.backendHint}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>
+        {text.backend} {backendVersion}{outdated ? <em class="sd-outdated" title={`${text.frontend} ${frontendVersion}`}>≠</em> : null}
+      </span>
+      <span title={text.frontendHint}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
+        {text.frontend} {frontendVersion}
+      </span>
     </footer>
   </aside>
 </div>
@@ -130,14 +134,10 @@ const shortVersion = String(APP_VERSION).slice(0, 7);
   .sd-status[data-tone="ok"] { color: #7fd3a3; }
   .sd-status[data-tone="error"] { color: #f08a96; }
 
-  .sd-free { display: grid; gap: 8px; padding: 18px 20px; border: 1px solid #4b4fb8; border-radius: 12px; background: #141628; }
-  .sd-free strong { font-size: 16px; }
-  .sd-free p { margin: 0; color: #a7a9c0; font-size: 13px; line-height: 1.55; }
 
-  .sd-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; padding: 16px 24px; border-top: 1px solid #24252c; color: #8a8c99; font-size: 12px; }
-  .sd-footer nav { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-  .sd-footer a { color: inherit; text-decoration: none; }
-  .sd-footer a:hover { color: #f2f2f6; text-decoration: underline; }
+  .sd-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 16px 24px; border-top: 1px solid #24252c; color: #8a8c99; font-size: 12px; }
+  .sd-footer span { display: inline-flex; align-items: center; gap: 6px; }
+  .sd-outdated { color: #e8ba81; font-style: normal; font-weight: 700; cursor: help; }
 </style>
 
 <script>
