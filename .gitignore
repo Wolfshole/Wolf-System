@@ -1,6 +1,7 @@
 node_modules/
 .astro/
 .netlify/
+.vercel/
 .data/
 .npm/
 .env
@@ -8,3 +9,4 @@ node_modules/
 .DS_Store
 dist/
 .cache/
+netlify-env-backup.json

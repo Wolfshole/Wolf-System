@@ -1,5 +1,5 @@
 import { defineConfig } from "astro/config";
-import netlify from "@astrojs/netlify";
+import vercel from "@astrojs/vercel";
 import { execSync } from "node:child_process";
 import { createRequire } from "node:module";
 
@@ -19,7 +19,7 @@ function resolveAppVersion() {
 
 export default defineConfig({
   output: "server",
-  adapter: netlify(),
+  adapter: vercel(),
   vite: {
     define: {
       __WOLF_VERSION__: JSON.stringify(resolveAppVersion()),

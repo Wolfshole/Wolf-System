@@ -8,6 +8,7 @@
   "main": "index.js",
   "scripts": {
     "test": "node --test tests/dashboard.test.mjs",
+    "build": "astro build",
     "dev": "nodemon index.js",
     "deploy": "node deploy-commands.js",
     "site:dev": "astro dev",
@@ -21,7 +22,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@astrojs/netlify": "^8.2.14",
+    "@astrojs/vercel": "^12.0.3",
     "astro": "^7.4.13",
     "axios": "^1.18.0",
     "discord.js": "^14.26.4",

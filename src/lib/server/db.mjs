@@ -25,9 +25,11 @@ const hasMysqlConfiguration = mysqlEnvironmentNames.some((name) =>
   Boolean(process.env[name]?.trim()),
 );
 const isNetlify = process.env.NETLIFY === "true";
+const isVercel = process.env.VERCEL === "1" || process.env.VERCEL === "true";
 
-if (isNetlify && !hasMysqlConfiguration) {
-  throw new Error("Netlify benötigt eine dauerhafte Datenbank. Setze DB_HOST, DB_NAME, DB_USER und DB_PASSWORD.");
+if ((isNetlify || isVercel) && !hasMysqlConfiguration) {
+  const platform = isVercel ? "Vercel" : "Netlify";
+  throw new Error(`${platform} benötigt eine dauerhafte Datenbank. Setze DB_HOST, DB_NAME, DB_USER und DB_PASSWORD.`);
 }
 if (hasMysqlConfiguration && mysqlEnvironmentNames.some((name) => !process.env[name])) {
   throw new Error("Für die MySQL-Datenbank müssen DB_HOST, DB_NAME, DB_USER und DB_PASSWORD gesetzt sein.");

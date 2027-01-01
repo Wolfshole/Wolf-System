@@ -13,7 +13,7 @@ Wolf ist ein Discord-Moderationsbot mit einem Astro-Dashboard. Für lokale Entwi
 1. Erstelle oder öffne die Wolf-Anwendung im [Discord Developer Portal](https://discord.com/developers/applications).
 2. Kopiere `.env.example` nach `.env` oder ergänze die vorhandene `.env`, ohne vorhandene Bot-Werte zu überschreiben.
 3. Setze `DISCORD_CLIENT_ID` auf die Anwendungs-ID und `DISCORD_CLIENT_SECRET` auf das OAuth2-Client-Secret.
-4. Trage unter **OAuth2 → Redirects** die lokale Callback-URL `http://localhost:4321/api/auth/callback` und für den Produktivbetrieb `https://<deine-netlify-domain>/api/auth/callback` ein. `DISCORD_REDIRECT_URI` muss jeweils exakt zur verwendeten Umgebung passen.
+4. Trage unter **OAuth2 → Redirects** die lokale Callback-URL `http://localhost:4321/api/auth/callback` und für den Produktivbetrieb `https://<deine-vercel-domain>/api/auth/callback` ein. `DISCORD_REDIRECT_URI` muss jeweils exakt zur verwendeten Umgebung passen.
 5. Setze `TOKEN` auf das Bot-Token. `BOT_API_KEY` muss als gemeinsamer, zufälliger geheimer Schlüssel sowohl dem Bot als auch dem Dashboard bekannt sein.
 6. Aktiviere unter **Bot → Privileged Gateway Intents** den **Server Members Intent** für Welcome-/Leave- und Mitglieder-Logs sowie den **Message Content Intent** für Nachrichten-Logs.
 7. Für YouTube/Twitch unter OAuth2 jeweils lokale und produktive Callback-URLs registrieren und die jeweiligen Client-ID/Secrets in der passenden Umgebung setzen. Zugriffstokens dieser Anbieter werden nicht dauerhaft gespeichert.
@@ -50,7 +50,7 @@ Slash-Commands registrierst du mit `npm run deploy`. Für eine schnelle Test-Reg
 
 Öffne anschließend `http://localhost:4321`. Über **Bot einladen** wird Wolf zu Discord hinzugefügt; über **Dashboard** meldest du dich mit Discord an. Das OAuth-Konto muss auf dem Server **Server verwalten** oder **Administrator** besitzen. Das Profilmenü enthält persönliche Einstellungen, Verbindungen und Abmelden; die Glocke öffnet den Benachrichtigungsbereich.
 
-Der Bot übermittelt die Serverliste beim Start, bei Serverbeitritten/-austritten und danach alle 30 Sekunden; die Dashboard-Seite aktualisiert die Bot-Statusanzeigen automatisch. Zusätzlich lädt das Dashboard die vom angemeldeten Benutzer verwaltbaren Discord-Server im Minutentakt neu, auch wenn Wolf dort noch nicht eingeladen wurde. Dafür werden Discord-OAuth-Tokens verschlüsselt in der Datenbank gespeichert; die Verschlüsselung ist an `DISCORD_CLIENT_SECRET` gebunden. Nach dem Update müssen bestehende Dashboard-Sitzungen einmalig erneut mit Discord anmelden, damit die Token erteilt werden. Im Produktivbetrieb läuft das Dashboard auf Netlify unter `https://w0lf-system.netlify.app`, der Discord-Bot bleibt auf Infynix. Setze dort `API_URL=https://w0lf-system.netlify.app` und verwende denselben `BOT_API_KEY` auf beiden Hosts.
+Der Bot übermittelt die Serverliste beim Start, bei Serverbeitritten/-austritten und danach alle 30 Sekunden; die Dashboard-Seite aktualisiert die Bot-Statusanzeigen automatisch. Zusätzlich lädt das Dashboard die vom angemeldeten Benutzer verwaltbaren Discord-Server im Minutentakt neu, auch wenn Wolf dort noch nicht eingeladen wurde. Dafür werden Discord-OAuth-Tokens verschlüsselt in der Datenbank gespeichert; die Verschlüsselung ist an `DISCORD_CLIENT_SECRET` gebunden. Nach dem Update müssen bestehende Dashboard-Sitzungen einmalig erneut mit Discord anmelden, damit die Token erteilt werden. Im Produktivbetrieb läuft das Dashboard auf Vercel, der Discord-Bot bleibt auf Infynix. Setze dort `API_URL` auf die Vercel-Projekt-Domain und verwende denselben `BOT_API_KEY` auf beiden Hosts.
 
 Für einen lokalen Produktionsbuild:
 
@@ -58,11 +58,11 @@ Für einen lokalen Produktionsbuild:
 npm run site:build
 ```
 
-## Produktivbetrieb mit Netlify und Infynix
+## Produktivbetrieb mit Vercel und Infynix
 
-Netlify baut und betreibt die vollständige Astro-Anwendung einschließlich Dashboard und API. `netlify.toml` enthält den Build-Befehl. Lege in Netlify ein Site-Projekt mit dem Namen `w0lf-system` an, sofern dieser Name verfügbar ist; dadurch entsteht die Netlify-Subdomain `https://w0lf-system.netlify.app`. Eine eigene Domain ist dafür nicht nötig.
+Importiere das GitHub-Repository in Vercel und setze das Root Directory auf den Projektordner mit `package.json` und `astro.config.mjs`. Wähle Astro als Framework, verwende `npm run build` als Build Command und lasse das Output Directory automatisch erkennen. Der Astro-Vercel-Adapter erzeugt die Routing-Konfiguration und Serverfunktion für Dashboard, API und Startseite. Stelle in den Project Settings unter **Environment Variables** sicher, dass die Produktions- und Preview-Umgebungen die jeweils passenden Werte erhalten.
 
-Die Netlify-Funktionen brauchen eine dauerhafte Datenbank. Die bisherige lokale SQLite-Datei ist nur für lokale Entwicklung und Tests gedacht; auf Netlify wäre sie nicht persistent. Die Anwendung verwendet im Netlify-Betrieb die MySQL-Datenbank von Infynix. Trage die folgenden Werte in **Netlify → Site configuration → Environment variables** ein:
+Vercel-Funktionen brauchen eine dauerhafte Datenbank. Die lokale SQLite-Datei ist nur für Entwicklung und Tests gedacht; sie ist in einer Serverless-Umgebung nicht persistent. Die Anwendung verwendet eine MySQL-/MariaDB-Datenbank bei Infynix. Trage die folgenden Werte in Vercel unter **Project Settings → Environment Variables** ein:
 
 | Variable | Wert |
 | --- | --- |
@@ -73,17 +73,17 @@ Die Netlify-Funktionen brauchen eine dauerhafte Datenbank. Die bisherige lokale 
 | `DB_PASSWORD` | Datenbankpasswort aus dem Infynix-Panel |
 | `DB_SSL` | Standard ist `true`; setze `false` nur, wenn Infynix kein TLS unterstützt |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Discord-Anwendungsdaten |
-| `DISCORD_REDIRECT_URI` | `https://<deine-netlify-domain>/api/auth/callback` |
+| `DISCORD_REDIRECT_URI` | `https://<deine-vercel-domain>/api/auth/callback` |
 | `TOKEN` | Discord-Bot-Token (wird vom Dashboard zum Abruf der Bot-Kanäle benötigt) |
 | `BOT_API_KEY` | Gemeinsames, langes Geheimnis für Bot und Dashboard |
 | `STATUS_MONITOR_KEY` | Gemeinsames Geheimnis für den optionalen Statusmonitor |
-| `STATUS_PUBLIC_URL` | `https://w0lf-system.netlify.app` |
+| `STATUS_PUBLIC_URL` | `https://<deine-vercel-domain>` |
 
-YouTube-/Twitch-OAuth-Zugangsdaten sind optional. Falls diese Funktionen verwendet werden, registriere zusätzlich `https://w0lf-system.netlify.app/api/connections/youtube/callback` und `https://w0lf-system.netlify.app/api/connections/twitch/callback` bei den jeweiligen Anbietern und setze die zugehörigen Variablen in Netlify.
+YouTube-/Twitch-OAuth-Zugangsdaten sind optional. Falls diese Funktionen verwendet werden, registriere zusätzlich `https://<deine-vercel-domain>/api/connections/youtube/callback` und `https://<deine-vercel-domain>/api/connections/twitch/callback` bei den jeweiligen Anbietern und setze die zugehörigen Variablen in Vercel.
 
-Im Infynix-Panel müssen externe Datenbankverbindungen für den Netlify-Dienst erlaubt sein. Falls Infynix eine IP-Freigabe verlangt, muss sie mit den von Netlify unterstützten ausgehenden IP-Adressen kompatibel sein. Der Datenbankbenutzer benötigt Rechte zum Anlegen der Tabellen. Die Zugangsdaten gehören ausschließlich in die geschützten Umgebungsvariablen von Netlify bzw. Infynix, niemals in Git oder den Chat. Die Tabellen werden beim ersten Start der Netlify-Funktion automatisch angelegt.
+Vercel und Infynix müssen eine Verbindung zur Datenbank herstellen können; prüfe Firewall- und TLS-Einstellungen beim Datenbankanbieter. Der Datenbankbenutzer benötigt Rechte zum Anlegen der Tabellen. Die Zugangsdaten gehören ausschließlich in die geschützten Umgebungsvariablen von Vercel bzw. Infynix, niemals in Git oder den Chat. Die Tabellen werden beim ersten Start der Serverfunktion automatisch angelegt.
 
-Auf Infynix läuft nur der Discord-Bot. Setze dort `API_URL=https://w0lf-system.netlify.app`, `TOKEN` und denselben `BOT_API_KEY` wie in Netlify. Setze `STATUS_PUBLIC_URL` auf dem Rechner des Statusmonitors auf dieselbe Netlify-Adresse. Netlify und Infynix müssen dieselben Discord-Client- und Bot-Konfigurationen verwenden.
+Auf Infynix läuft nur der Discord-Bot. Setze dort `API_URL=https://<deine-vercel-domain>`, `TOKEN` und denselben `BOT_API_KEY` wie in Vercel. Setze `STATUS_PUBLIC_URL` auf dem Rechner des Statusmonitors auf dieselbe Vercel-Adresse. Vercel und Infynix müssen dieselben Discord-Client- und Bot-Konfigurationen verwenden.
 
 Bestehende Daten aus der lokalen SQLite-Datei werden nicht automatisch zu Infynix übertragen. Stoppe vor der Migration Dashboard und Bot, sichere `.data/wolf.sqlite` und trage die Infynix-Datenbankwerte vorübergehend in `.env` ein. Die Quelldatei ist standardmäßig `.data/wolf.sqlite`; für einen anderen Pfad setze `WOLF_DATABASE_PATH`. Starte dann:
 
@@ -95,7 +95,7 @@ Das Skript legt das MySQL-/MariaDB-Schema an und überträgt die vorhandenen Tab
 
 ## Rechtliche Seiten
 
-Die öffentlichen Seiten `/impressum`, `/datenschutz` und `/nutzungsbedingungen` sind Entwürfe auf Basis der aktuell implementierten Funktionen. Vor einer öffentlichen Nutzung müssen mindestens die markierte ladungsfähige Anschrift, die genaue Infynix-Gesellschaft, die Vertrags- und Regionsangaben von Netlify, Protokollaufbewahrung und gegebenenfalls Unterauftragnehmer geprüft und ergänzt werden. Prüfe außerdem, ob für den Einsatz durch Serverbetreiber ein Auftragsverarbeitungsvertrag benötigt wird. Die Rechtstexte sind keine anwaltliche Prüfung.
+Die öffentlichen Seiten `/impressum`, `/datenschutz` und `/nutzungsbedingungen` sind Entwürfe auf Basis der aktuell implementierten Funktionen. Vor einer öffentlichen Nutzung müssen mindestens die markierte ladungsfähige Anschrift, die genaue Infynix-Gesellschaft, die Vertrags- und Regionsangaben von Vercel, Protokollaufbewahrung und gegebenenfalls Unterauftragnehmer geprüft und ergänzt werden. Prüfe außerdem, ob für den Einsatz durch Serverbetreiber ein Auftragsverarbeitungsvertrag benötigt wird. Die Rechtstexte sind keine anwaltliche Prüfung.
 
 Die Datenschutzerklärung nennt die derzeitige Datenverarbeitung: Discord-OAuth, optionale YouTube-/Twitch-Profilverbindungen, Servereinstellungen, Verwarnungen, optionale Discord-Logging- und Meldungskanäle sowie den Statusmonitor. Es gibt keine Tracking-/Werbe-Cookies; verwendet werden technisch notwendige OAuth- und Sitzungscookies. Rechtstexte müssen bei Änderungen an Funktionen, Anbietern oder Speicherfristen angepasst werden.
 

@@ -1,6 +1,0 @@
-[build]
-  command = "npm run site:build"
-  publish = "dist"
-
-[build.environment]
-  NODE_VERSION = "22.23.4"

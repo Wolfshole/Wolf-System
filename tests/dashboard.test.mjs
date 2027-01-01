@@ -1127,7 +1127,7 @@ test("team page failures show Discord and token problems but hide everything els
   try {
     const missing = teamPageFailure(new Error("TOKEN fehlt in der .env."), "Test");
     assert.equal(missing.status, 502);
-    assert.match(await missing.text(), /Variable TOKEN fehlt in Netlify/);
+    assert.match(await missing.text(), /Variable TOKEN fehlt in Vercel/);
 
     const unauthorized = teamPageFailure(new Error("Discord-Mitglied konnte nicht geladen werden (HTTP 401)."), "Test");
     assert.match(await unauthorized.text(), /HTTP 401\). Der Bot-Token ist ungültig/);
@@ -1135,7 +1135,7 @@ test("team page failures show Discord and token problems but hide everything els
     const secret = teamPageFailure(new Error("connect ETIMEDOUT db.example.internal:3306"), "Test");
     const text = await secret.text();
     assert.doesNotMatch(text, /ETIMEDOUT|db\.example/);
-    assert.match(text, /Netlify-Function-Logs/);
+    assert.match(text, /Vercel-Function-Logs/);
   } finally {
     console.error = originalError;
   }
